@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum Movement {
+  AUTOMATIC
+  MANUAL
+  QUARTZ
+  SOLAR
+}
+
+enum Gender {
+  MEN
+  WOMEN
+  UNISEX
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  phone        String?
+  address      String?
+  city         String?
+  postalCode   String?
+  role         Role     @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  orders       Order[]
+
+  @@map("users")
+}
+
+model Product {
+  id               Int              @id @default(autoincrement())
+  name             String
+  brand            String
+  description      String
+  imageUrl         String?
+  movement         Movement
+  gender           Gender
+  waterResistanceM Int
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  variants         ProductVariant[]
+
+  @@unique([brand, name])
+  @@map("products")
+}
+
+model ProductVariant {
+  id            Int         @id @default(autoincrement())
+  productId     Int
+  sku           String      @unique
+  caseSizeMm    Decimal     @db.Decimal(4, 1)
+  strapMaterial String
+  strapColor    String
+  price         Decimal     @db.Decimal(14, 2)
+  stock         Int         @default(0)
+  product       Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+model Order {
+  id         Int         @id @default(autoincrement())
+  userId     Int
+  status     OrderStatus @default(PENDING)
+  totalPrice Decimal     @db.Decimal(14, 2)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  // Restrict: order history must not disappear when a user is deleted.
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items      OrderItem[]
+
+  @@index([userId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        Int            @id @default(autoincrement())
+  orderId   Int
+  variantId Int
+  quantity  Int
+  // Price at the time of purchase; later price changes must not rewrite old orders.
+  unitPrice Decimal        @db.Decimal(14, 2)
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, variantId])
+  @@index([variantId])
+  @@map("order_items")
+}
