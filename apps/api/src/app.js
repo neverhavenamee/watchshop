@@ -36,7 +36,7 @@ export function createApp({
   app.use(express.json({ limit: '10kb' }));
 
   app.use('/api/auth', createAuthRouter({ db, tokens, rateLimit: authRateLimit }));
-  app.use('/api/products', createProductsRouter({ db }));
+  app.use('/api/products', createProductsRouter({ db, tokens }));
 
   app.use(notFound);
   app.use(errorHandler);
