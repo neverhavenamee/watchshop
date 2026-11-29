@@ -34,6 +34,82 @@ jobs:
       - name: Scan history with Gitleaks
         run: bash .github/scripts/gitleaks.sh "$PWD"
 
+  trivy-repository:
+    name: Trivy repository scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Needed to upload the results to code scanning.
+      security-events: write
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan dependencies and Dockerfiles
+        run: bash .github/scripts/trivy.sh repo "$PWD" "$RUNNER_TEMP/trivy-report"
+
+      # Uploaded even when the gate fails. Pull requests from forks get a read-only
+      # token, so they cannot upload.
+      - name: Upload results to code scanning
+        if: >-
+          (success() || failure()) &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-report/trivy.sarif
+          category: trivy-repository
+
+  # Images are built here again so that the weekly run scans them with the latest
+  # vulnerability data, even when no code has changed.
+  trivy-image:
+    name: Trivy image scan (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: api, context: apps/api, target: runtime }
+          - { name: migrate, context: apps/api, target: migrate }
+          - { name: web, context: apps/web, target: '' }
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image and save it to a file
+        env:
+          NAME: ${{ matrix.name }}
+          CONTEXT: ${{ matrix.context }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker build ${TARGET:+--target "$TARGET"} --tag "scan:$NAME" "$CONTEXT"
+          docker save "scan:$NAME" --output "$RUNNER_TEMP/image.tar"
+
+      - name: Scan the image
+        run: bash .github/scripts/trivy.sh image "$RUNNER_TEMP/image.tar" "$RUNNER_TEMP/trivy-report"
+
+      - name: Upload results to code scanning
+        if: >-
+          (success() || failure()) &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-report/trivy.sarif
+          category: trivy-image-${{ matrix.name }}
+
   # Looks only at what a pull request changes, and stops a vulnerable dependency
   # before it reaches main. Needs the repository's dependency graph to be enabled.
   dependency-review:
