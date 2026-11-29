@@ -45,15 +45,13 @@ jobs:
     needs: tag
     uses: ./.github/workflows/docker-ci.yml
 
-  publish:
-    name: Publish (${{ matrix.name }})
+  # Building runs code from dependencies, so this job can only read. The image that
+  # passed the scan is handed to the publish job as a file.
+  build:
+    name: Build and scan (${{ matrix.name }})
     needs: [api-tests, web-tests, docker-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      # Needed to push to the registry. No other job has it.
-      packages: write
 
     strategy:
       matrix:
@@ -80,6 +78,56 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
             --tag "release:$NAME" "$CONTEXT"
+          mkdir -p "$RUNNER_TEMP/release"
+          docker save "release:$NAME" --output "$RUNNER_TEMP/release/image.tar"
+
+      # The same gate as on pull requests, on exactly the image that would be
+      # published. Vulnerabilities may have been published since the merge.
+      - name: Scan the image
+        run: >-
+          bash .github/scripts/trivy.sh image "$RUNNER_TEMP/release/image.tar"
+          "$RUNNER_TEMP/trivy-report"
+
+      - name: Keep the scanned image for publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 1
+          # Lets a failed run be started again.
+          overwrite: true
+
+  # Starts only when every image passed, so a release is never published in part
+  # because of a finding. Nothing is built here.
+  publish:
+    name: Publish (${{ matrix.name }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Needed to push to the registry. No other job has it.
+      packages: write
+
+    strategy:
+      matrix:
+        name: [api, migrate, web]
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the scanned image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: ${{ runner.temp }}/release
+
+      - name: Load the image
+        run: docker load --input "$RUNNER_TEMP/release/image.tar"
 
       # The token is passed on standard input, so it appears in no command line.
       - name: Log in to the registry
