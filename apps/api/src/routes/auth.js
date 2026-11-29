@@ -2,8 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { emailSchema } from '../lib/email.js';
 import { passwordSchema } from '../lib/password.js';
+import { HttpError } from '../lib/errors.js';
+import { createAuthenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
-import { registerUser } from '../services/users.js';
+import { checkCredentials, registerUser } from '../services/users.js';
 
 const text = (max) => z.string().trim().min(1).max(max);
 
@@ -19,8 +21,19 @@ const registerSchema = z.strictObject({
   postalCode: text(20).optional(),
 });
 
-export function createAuthRouter({ db }) {
+// No password rules here beyond the bcrypt limit: bcrypt would silently ignore the
+// extra bytes and accept a password that only starts correctly.
+const loginSchema = z.strictObject({
+  email: emailSchema,
+  password: z
+    .string()
+    .min(1)
+    .refine((value) => Buffer.byteLength(value) <= 72, 'must be at most 72 bytes'),
+});
+
+export function createAuthRouter({ db, tokens }) {
   const router = Router();
+  const authenticate = createAuthenticate({ db, tokens });
 
   // Responses here describe an account, so they must not be cached.
   router.use((req, res, next) => {
@@ -31,6 +44,25 @@ export function createAuthRouter({ db }) {
   router.post('/register', validateBody(registerSchema), async (req, res) => {
     const user = await registerUser(db, req.validatedBody);
     res.status(201).json({ user });
+  });
+
+  router.post('/login', validateBody(loginSchema), async (req, res) => {
+    const user = await checkCredentials(db, req.validatedBody);
+
+    if (!user) {
+      throw new HttpError(401, 'Invalid email or password');
+    }
+
+    res.json({
+      token: tokens.sign(user.id),
+      tokenType: 'Bearer',
+      expiresIn: tokens.ttlSeconds,
+      user,
+    });
+  });
+
+  router.get('/me', authenticate, (req, res) => {
+    res.json({ user: req.user });
   });
 
   return router;

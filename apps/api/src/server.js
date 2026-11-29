@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { loadConfig } from './config/index.js';
 import { createDb } from './lib/db.js';
 import { createLogger } from './lib/logger.js';
+import { createTokenService } from './lib/tokens.js';
 
 let config;
 try {
@@ -15,7 +16,12 @@ const logger = createLogger({ level: config.logLevel });
 
 const db = createDb(config.databaseUrl);
 
-const server = createApp({ logger, db }).listen(config.port, (error) => {
+const tokens = createTokenService({
+  secret: config.jwtSecret,
+  ttlSeconds: config.jwtTtlSeconds,
+});
+
+const server = createApp({ logger, db, tokens }).listen(config.port, (error) => {
   if (error) {
     logger.fatal({ err: error }, 'failed to start server');
     process.exit(1);

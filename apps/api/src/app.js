@@ -4,7 +4,7 @@ import { errorHandler, notFound } from './middleware/error-handler.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
 
-export function createApp({ logger, db, readinessTimeoutMs }) {
+export function createApp({ logger, db, tokens, readinessTimeoutMs }) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -15,7 +15,7 @@ export function createApp({ logger, db, readinessTimeoutMs }) {
 
   app.use(express.json({ limit: '10kb' }));
 
-  app.use('/api/auth', createAuthRouter({ db }));
+  app.use('/api/auth', createAuthRouter({ db, tokens }));
 
   app.use(notFound);
   app.use(errorHandler);

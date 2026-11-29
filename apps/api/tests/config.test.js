@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/index.js';
 
 const DATABASE_URL = 'postgresql://user:secret-password@127.0.0.1:5432/watchshop';
-const validEnv = { NODE_ENV: 'test', DATABASE_URL };
+const JWT_SECRET = 'test-only-secret-that-is-long-enough-0123';
+const validEnv = { NODE_ENV: 'test', DATABASE_URL, JWT_SECRET };
 
 describe('loadConfig', () => {
   it('applies defaults to optional variables', () => {
@@ -13,6 +14,8 @@ describe('loadConfig', () => {
       port: 3000,
       databaseUrl: DATABASE_URL,
       logLevel: 'info',
+      jwtSecret: JWT_SECRET,
+      jwtTtlSeconds: 3600,
     });
   });
 
@@ -25,6 +28,9 @@ describe('loadConfig', () => {
     ['NODE_ENV is unknown', { NODE_ENV: 'staging' }, 'NODE_ENV'],
     ['DATABASE_URL is missing', { DATABASE_URL: undefined }, 'DATABASE_URL'],
     ['DATABASE_URL is not PostgreSQL', { DATABASE_URL: 'mysql://localhost/db' }, 'DATABASE_URL'],
+    ['JWT_SECRET is missing', { JWT_SECRET: undefined }, 'JWT_SECRET'],
+    ['JWT_SECRET is too short', { JWT_SECRET: 'too-short' }, 'JWT_SECRET'],
+    ['JWT_TTL_SECONDS is too long', { JWT_TTL_SECONDS: '999999' }, 'JWT_TTL_SECONDS'],
     ['PORT is not a number', { PORT: 'abc' }, 'PORT'],
     ['PORT is out of range', { PORT: '70000' }, 'PORT'],
     ['LOG_LEVEL is unknown', { LOG_LEVEL: 'loud' }, 'LOG_LEVEL'],
@@ -34,6 +40,7 @@ describe('loadConfig', () => {
 
   it.each([
     ['LOG_LEVEL', 'private-value'],
+    ['JWT_SECRET', 'private-value'],
     ['DATABASE_URL', 'mysql://user:private-value@localhost/db'],
   ])('does not print a rejected %s value', (variable, value) => {
     expect(() => loadConfig({ ...validEnv, [variable]: value })).toThrow(

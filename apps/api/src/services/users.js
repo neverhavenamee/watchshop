@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { HttpError } from '../lib/errors.js';
-import { hashPassword } from '../lib/password.js';
+import { hashPassword, verifyPassword } from '../lib/password.js';
+
+// Compared against when the email is unknown, so that case takes as long as a wrong
+// password and response time does not reveal which emails are registered.
+const dummyHash = hashPassword(randomUUID());
 
 // An allowlist, so a new column (or passwordHash) is never returned by accident.
 export const publicUserFields = {
@@ -30,4 +35,21 @@ export async function registerUser(db, { password, ...profile }) {
     }
     throw error;
   }
+}
+
+// Returns the user without the hash, or null. The caller cannot tell which part
+// of the credentials was wrong.
+export async function checkCredentials(db, { email, password }) {
+  const user = await db.user.findUnique({
+    where: { email },
+    select: { ...publicUserFields, passwordHash: true },
+  });
+  const { passwordHash, ...publicUser } = user ?? {};
+  const matches = await verifyPassword(password, passwordHash ?? (await dummyHash));
+
+  if (!user || !matches) {
+    return null;
+  }
+
+  return publicUser;
 }
