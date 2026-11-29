@@ -4,6 +4,7 @@ import { emailSchema } from '../lib/email.js';
 import { passwordSchema } from '../lib/password.js';
 import { HttpError } from '../lib/errors.js';
 import { createAuthenticate } from '../middleware/authenticate.js';
+import { createRateLimit } from '../middleware/rate-limit.js';
 import { validateBody } from '../middleware/validate.js';
 import { checkCredentials, registerUser } from '../services/users.js';
 
@@ -31,9 +32,12 @@ const loginSchema = z.strictObject({
     .refine((value) => Buffer.byteLength(value) <= 72, 'must be at most 72 bytes'),
 });
 
-export function createAuthRouter({ db, tokens }) {
+export function createAuthRouter({ db, tokens, rateLimit }) {
   const router = Router();
   const authenticate = createAuthenticate({ db, tokens });
+  // Only failed logins count, to slow password guessing without blocking normal use.
+  const loginLimit = createRateLimit({ limit: rateLimit, skipSuccessfulRequests: true });
+  const registerLimit = createRateLimit({ limit: rateLimit });
 
   // Responses here describe an account, so they must not be cached.
   router.use((req, res, next) => {
@@ -41,12 +45,12 @@ export function createAuthRouter({ db, tokens }) {
     next();
   });
 
-  router.post('/register', validateBody(registerSchema), async (req, res) => {
+  router.post('/register', registerLimit, validateBody(registerSchema), async (req, res) => {
     const user = await registerUser(db, req.validatedBody);
     res.status(201).json({ user });
   });
 
-  router.post('/login', validateBody(loginSchema), async (req, res) => {
+  router.post('/login', loginLimit, validateBody(loginSchema), async (req, res) => {
     const user = await checkCredentials(db, req.validatedBody);
 
     if (!user) {

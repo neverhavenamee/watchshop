@@ -21,7 +21,16 @@ const tokens = createTokenService({
   ttlSeconds: config.jwtTtlSeconds,
 });
 
-const server = createApp({ logger, db, tokens }).listen(config.port, (error) => {
+const app = createApp({
+  logger,
+  db,
+  tokens,
+  authRateLimit: config.authRateLimit,
+  trustProxy: config.trustProxy,
+  corsOrigins: config.corsOrigins,
+});
+
+const server = app.listen(config.port, (error) => {
   if (error) {
     logger.fatal({ err: error }, 'failed to start server');
     process.exit(1);

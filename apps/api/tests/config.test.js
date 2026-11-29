@@ -16,11 +16,23 @@ describe('loadConfig', () => {
       logLevel: 'info',
       jwtSecret: JWT_SECRET,
       jwtTtlSeconds: 3600,
+      authRateLimit: 10,
+      trustProxy: 0,
+      corsOrigins: [],
     });
   });
 
   it('converts PORT to a number', () => {
     expect(loadConfig({ ...validEnv, PORT: '8080' }).port).toBe(8080);
+  });
+
+  it('splits CORS_ORIGINS into a list', () => {
+    const config = loadConfig({
+      ...validEnv,
+      CORS_ORIGINS: 'https://shop.example.test, http://localhost:5173',
+    });
+
+    expect(config.corsOrigins).toEqual(['https://shop.example.test', 'http://localhost:5173']);
   });
 
   it.each([
@@ -31,6 +43,10 @@ describe('loadConfig', () => {
     ['JWT_SECRET is missing', { JWT_SECRET: undefined }, 'JWT_SECRET'],
     ['JWT_SECRET is too short', { JWT_SECRET: 'too-short' }, 'JWT_SECRET'],
     ['JWT_TTL_SECONDS is too long', { JWT_TTL_SECONDS: '999999' }, 'JWT_TTL_SECONDS'],
+    ['CORS_ORIGINS is a wildcard', { CORS_ORIGINS: '*' }, 'CORS_ORIGINS'],
+    ['CORS_ORIGINS has a path', { CORS_ORIGINS: 'https://a.example.test/shop' }, 'CORS_ORIGINS'],
+    ['TRUST_PROXY is not a count', { TRUST_PROXY: 'true' }, 'TRUST_PROXY'],
+    ['AUTH_RATE_LIMIT is zero', { AUTH_RATE_LIMIT: '0' }, 'AUTH_RATE_LIMIT'],
     ['PORT is not a number', { PORT: 'abc' }, 'PORT'],
     ['PORT is out of range', { PORT: '70000' }, 'PORT'],
     ['LOG_LEVEL is unknown', { LOG_LEVEL: 'loud' }, 'LOG_LEVEL'],
