@@ -1,0 +1,10 @@
+# Store and check out text files with LF so containers and CI behave the same
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.zip binary
