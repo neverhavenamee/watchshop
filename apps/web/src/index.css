@@ -51,6 +51,25 @@ img {
   display: grid;
 }
 
+.stack {
+  display: grid;
+  gap: 1rem;
+  max-width: 20rem;
+}
+
+.stack label {
+  display: grid;
+}
+
+.orders {
+  padding: 0;
+  list-style: none;
+}
+
+.orders > li {
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));

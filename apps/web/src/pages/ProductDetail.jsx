@@ -1,4 +1,5 @@
 import { Link, useParams } from 'react-router';
+import OrderForm from '../components/OrderForm.jsx';
 import { ErrorMessage, Loading } from '../components/Status.jsx';
 import { formatPrice, genderLabels, movementLabels } from '../lib/format.js';
 import { useApi } from '../lib/use-api.js';
@@ -83,6 +84,8 @@ function Product({ id }) {
           </table>
         </div>
       )}
+
+      {product.variants.length > 0 && <OrderForm variants={product.variants} />}
     </article>
   );
 }

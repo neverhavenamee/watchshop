@@ -8,11 +8,14 @@ export class ApiError extends Error {
 
 // The base is always the relative "/api". No server address is built into the
 // bundle, so the same build can be promoted from one environment to the next.
-export async function apiRequest(path, { method = 'GET', body, signal } = {}) {
+export async function apiRequest(path, { method = 'GET', body, token, signal } = {}) {
   const headers = {};
 
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
   const response = await fetch(`/api${path}`, {

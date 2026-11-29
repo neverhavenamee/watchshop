@@ -11,6 +11,14 @@ export const genderLabels = {
   UNISEX: 'Unisex',
 };
 
+export const statusLabels = {
+  PENDING: 'Chờ xử lý',
+  PROCESSING: 'Đang xử lý',
+  SHIPPED: 'Đang giao',
+  DELIVERED: 'Đã giao',
+  CANCELLED: 'Đã hủy',
+};
+
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 
 // Prices arrive as decimal strings. Converting is safe for display only: all
