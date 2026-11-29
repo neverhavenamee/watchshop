@@ -3,14 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createLogger } from '../src/lib/logger.js';
 
-function buildApp() {
+const healthyDb = { $queryRaw: async () => [{ '?column?': 1 }] };
+
+function buildApp({ db = healthyDb, readinessTimeoutMs } = {}) {
   const lines = [];
   const logger = createLogger({
     level: 'info',
     destination: { write: (line) => lines.push(line) },
   });
 
-  return { app: createApp({ logger }), lines };
+  return { app: createApp({ logger, db, readinessTimeoutMs }), lines };
 }
 
 describe('GET /api/health/live', () => {
@@ -23,6 +25,39 @@ describe('GET /api/health/live', () => {
     expect(response.body).toEqual({ status: 'ok' });
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers).not.toHaveProperty('x-powered-by');
+  });
+});
+
+describe('GET /api/health/ready', () => {
+  it('is ready when the database answers', async () => {
+    const { app } = buildApp();
+
+    const response = await request(app).get('/api/health/ready');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ status: 'ok' });
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('connect refused at db-internal-host'))],
+    ['does not answer in time', () => new Promise(() => {})],
+  ])('is unavailable without leaking details when the database %s', async (_case, $queryRaw) => {
+    const { app } = buildApp({ db: { $queryRaw }, readinessTimeoutMs: 20 });
+
+    const response = await request(app).get('/api/health/ready');
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ status: 'unavailable' });
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('does not make liveness depend on the database', async () => {
+    const { app } = buildApp({ db: { $queryRaw: () => Promise.reject(new Error('down')) } });
+
+    const response = await request(app).get('/api/health/live');
+
+    expect(response.status).toBe(200);
   });
 });
 
