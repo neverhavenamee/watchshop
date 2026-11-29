@@ -1,0 +1,119 @@
+name: Docker CI
+
+# No path filters, for the same reason as API CI: these checks can be required on
+# main and dev.
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+
+# The jobs only need to read the code. Images are built here but never pushed.
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the running check obsolete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Dockerfile lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint API Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: apps/api/Dockerfile
+
+      # Runs even when the first file fails, so one run reports every problem.
+      - name: Lint web Dockerfile
+        if: success() || failure()
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: apps/web/Dockerfile
+
+  build:
+    name: Docker build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build images
+        env:
+          # Compose needs a value to read the file; nothing is started here.
+          POSTGRES_PASSWORD: unused-during-build
+        run: docker compose build
+
+      # Written to a file instead of the job environment, which is printed in the
+      # log. The values are random and exist only for this run.
+      - name: Create throwaway secrets
+        run: |
+          umask 077
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "JWT_SECRET=$(openssl rand -hex 48)"
+          } > .env
+
+      # Fails when a migration fails or a container does not become healthy.
+      - name: Start the stack
+        run: docker compose up -d --no-build --wait --wait-timeout 120
+
+      - name: Check that containers are not root
+        run: |
+          for service in api web; do
+            uid="$(docker compose exec -T "$service" id -u)"
+            echo "$service runs as uid $uid"
+            test "$uid" != "0"
+          done
+          user="$(docker image inspect --format '{{.Config.User}}' watchshop-migrate:local)"
+          echo "migrate image user: $user"
+          test "$user" = "1000:1000"
+
+      # Goes through nginx, the way a browser does.
+      - name: Smoke test
+        run: |
+          base=http://127.0.0.1:8080
+          # Saved first: "curl | grep -q" can fail when grep stops reading early.
+          page="$(curl -fsS "$base/")"
+          grep -q '<div id="root">' <<< "$page"
+          headers="$(curl -fsSI "$base/")"
+          grep -i '^content-security-policy:' <<< "$headers"
+          curl -fsS "$base/api/health/ready"
+          echo
+          # Only succeeds when the migrations created the tables.
+          curl -fsS "$base/api/products"
+          echo
+
+      # An exit code other than 0 means the API was killed instead of shutting down.
+      - name: Check graceful shutdown
+        run: |
+          docker compose stop api
+          code="$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps -aq api)")"
+          echo "api exit code: $code"
+          test "$code" = "0"
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Remove the stack
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            docker compose down -v
+            rm .env
+          fi
