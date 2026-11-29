@@ -1,6 +1,7 @@
 import express from 'express';
 import { pinoHttp } from 'pino-http';
 import { errorHandler, notFound } from './middleware/error-handler.js';
+import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
 
 export function createApp({ logger, db, readinessTimeoutMs }) {
@@ -13,6 +14,8 @@ export function createApp({ logger, db, readinessTimeoutMs }) {
   app.use('/api/health', createHealthRouter({ db, readinessTimeoutMs }));
 
   app.use(express.json({ limit: '10kb' }));
+
+  app.use('/api/auth', createAuthRouter({ db }));
 
   app.use(notFound);
   app.use(errorHandler);

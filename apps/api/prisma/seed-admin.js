@@ -1,16 +1,8 @@
-import bcrypt from 'bcrypt';
 import { z } from 'zod';
+import { emailSchema } from '../src/lib/email.js';
+import { hashPassword, passwordSchema } from '../src/lib/password.js';
 
-const BCRYPT_ROUNDS = 12;
-
-const schema = z.object({
-  email: z.email(),
-  // bcrypt ignores everything after 72 bytes, so longer passwords are rejected.
-  password: z
-    .string()
-    .min(12)
-    .refine((value) => Buffer.byteLength(value) <= 72, 'must be at most 72 bytes'),
-});
+const schema = z.object({ email: emailSchema, password: passwordSchema });
 
 // Returns null when no admin was requested. There is deliberately no default account.
 export function readAdminInput(env) {
@@ -21,7 +13,7 @@ export function readAdminInput(env) {
     return null;
   }
 
-  const result = schema.safeParse({ email: email?.toLowerCase(), password });
+  const result = schema.safeParse({ email, password });
   if (!result.success) {
     throw new Error(
       `Invalid SEED_ADMIN_EMAIL or SEED_ADMIN_PASSWORD:\n${z.prettifyError(result.error)}`,
@@ -32,7 +24,7 @@ export function readAdminInput(env) {
 }
 
 export async function seedAdmin(db, { email, password }) {
-  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const passwordHash = await hashPassword(password);
 
   // An existing account is left untouched: seeding must not reset a password or
   // silently promote a customer.
