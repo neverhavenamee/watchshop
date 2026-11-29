@@ -33,3 +33,63 @@ jobs:
 
       - name: Scan history with Gitleaks
         run: bash .github/scripts/gitleaks.sh "$PWD"
+
+  # Looks only at what a pull request changes, and stops a vulnerable dependency
+  # before it reaches main. Needs the repository's dependency graph to be enabled.
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          # The default skips development packages, which still run in CI.
+          fail-on-scopes: runtime, development, unknown
+          # Licence rules are not part of this project's policy.
+          license-check: false
+
+  # Checks everything already installed, because a dependency that was fine when it
+  # was added can be reported as vulnerable later.
+  audit:
+    name: npm audit (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [apps/api, apps/web]
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Test the audit gate
+        run: node --test .github/scripts/*.test.mjs
+
+      # Reads only the lockfile, so nothing is installed and no package code runs.
+      # npm exits with an error when it finds anything; the gate decides instead,
+      # and it fails if there is no report.
+      - name: Audit dependencies
+        working-directory: ${{ matrix.project }}
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          npm audit --package-lock-only --json > "$RUNNER_TEMP/audit.json" || true
+          node "$GITHUB_WORKSPACE/.github/scripts/audit-gate.mjs" \
+            "$RUNNER_TEMP/audit.json" "$GITHUB_WORKSPACE/.github/audit-exceptions.json" "$PROJECT"
