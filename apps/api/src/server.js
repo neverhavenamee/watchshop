@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config/index.js';
+import { createLogger } from './lib/logger.js';
 
 let config;
 try {
@@ -9,17 +10,20 @@ try {
   process.exit(1);
 }
 
-const server = createApp().listen(config.port, (error) => {
+const logger = createLogger({ level: config.logLevel });
+
+const server = createApp({ logger }).listen(config.port, (error) => {
   if (error) {
-    console.error(`Failed to start server: ${error.message}`);
+    logger.fatal({ err: error }, 'failed to start server');
     process.exit(1);
   }
-  console.log(`API listening on port ${config.port}`);
+  logger.info({ port: config.port }, 'api listening');
 });
 
 // Containers are stopped with SIGTERM: finish open requests before exiting.
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
+    logger.info({ signal }, 'shutting down');
     server.close(() => process.exit(0));
   });
 }
