@@ -12,6 +12,7 @@ export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: {
     path: 'prisma/migrations',
+    seed: 'node --env-file-if-exists=.env prisma/seed.js',
   },
   // Not set while only generating the client, which needs no database.
   datasource: {
