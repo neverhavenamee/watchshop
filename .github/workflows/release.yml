@@ -88,6 +88,12 @@ jobs:
           bash .github/scripts/trivy.sh image "$RUNNER_TEMP/release/image.tar"
           "$RUNNER_TEMP/trivy-report"
 
+      # Lists what is inside the very file that was scanned and will be published.
+      - name: Write the SBOM
+        run: >-
+          bash .github/scripts/trivy.sh sbom "$RUNNER_TEMP/release/image.tar"
+          "$RUNNER_TEMP/release"
+
       - name: Keep the scanned image for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -107,8 +113,12 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      # Needed to push to the registry. No other job has it.
+      # Needed to push to the registry. No other job has any write permission.
       packages: write
+      # Lets the job prove which workflow it is, for keyless signing.
+      id-token: write
+      # Needed to store attestations on GitHub.
+      attestations: write
 
     strategy:
       matrix:
@@ -136,9 +146,54 @@ jobs:
         run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Push the image
+        id: push
         env:
           NAME: ${{ matrix.name }}
         run: |
           repository="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
           digest="$(bash .github/scripts/push-image.sh "release:$NAME" "$repository" "${GITHUB_REF_NAME#v}")"
+          {
+            echo "repository=$repository"
+            echo "digest=$digest"
+          } >> "$GITHUB_OUTPUT"
           echo "Published \`$repository:${GITHUB_REF_NAME#v}\` as \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # Everything below is attached to the digest, never to the tag.
+      - name: Sign the image
+        env:
+          IMAGE: ${{ steps.push.outputs.repository }}@${{ steps.push.outputs.digest }}
+        run: bash .github/scripts/cosign.sh sign --yes "$IMAGE"
+
+      # Records which repository, commit and workflow run produced the image.
+      - name: Attest the build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          # Storage records exist only for organisations and need another permission.
+          create-storage-record: false
+
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/release/sbom.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      # Checks the way a user of the image would. Only this workflow, run for this
+      # tag, is accepted as the signer.
+      - name: Verify what was published
+        env:
+          IMAGE: ${{ steps.push.outputs.repository }}@${{ steps.push.outputs.digest }}
+        run: |
+          signer=(
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF"
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          )
+          bash .github/scripts/cosign.sh verify "${signer[@]}" "$IMAGE" > /dev/null
+          for type in slsaprovenance1 cyclonedx; do
+            bash .github/scripts/cosign.sh verify-attestation --type "$type" "${signer[@]}" "$IMAGE" > /dev/null
+          done
