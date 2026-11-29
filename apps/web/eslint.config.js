@@ -32,7 +32,7 @@ export default [
       ],
     },
   },
-  // Configuration files run in Node, not in the browser.
-  { files: ['*.config.js'], languageOptions: { globals: globals.node } },
+  // Configuration files and scripts run in Node, not in the browser.
+  { files: ['*.config.js', 'scripts/**/*.js'], languageOptions: { globals: globals.node } },
   prettier,
 ];

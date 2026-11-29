@@ -10,4 +10,8 @@ export default defineConfig({
       '/api': process.env.API_PROXY_TARGET ?? 'http://localhost:3000',
     },
   },
+  test: {
+    environment: 'jsdom',
+    setupFiles: './tests/setup.js',
+  },
 });
