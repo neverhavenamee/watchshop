@@ -7,6 +7,8 @@ on:
     branches: [main, dev]
   push:
     branches: [main, dev]
+  # The release workflow runs these jobs again for a version tag.
+  workflow_call:
 
 # The job only needs to read the code.
 permissions:
@@ -15,7 +17,9 @@ permissions:
 # A newer push to the same pull request makes the running check obsolete.
 # Runs on main and dev are never cancelled so every merge keeps its own result.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The name is written out: in a called workflow, github.workflow is the caller's
+  # name, and the called workflows would then share one group.
+  group: api-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

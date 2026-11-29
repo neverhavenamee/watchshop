@@ -1,0 +1,96 @@
+name: Release
+
+# Pushing a version tag such as v1.2.3 publishes the images to GitHub's registry.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# Never cancelled: stopping halfway could leave only some images published.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Check the release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a version tag on main
+        run: bash .github/scripts/check-release-tag.sh "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
+
+  # The same tests as on pull requests, run again for the tagged commit.
+  api-tests:
+    name: API
+    needs: tag
+    uses: ./.github/workflows/api-ci.yml
+
+  web-tests:
+    name: Web
+    needs: tag
+    uses: ./.github/workflows/web-ci.yml
+
+  docker-tests:
+    name: Docker
+    needs: tag
+    uses: ./.github/workflows/docker-ci.yml
+
+  publish:
+    name: Publish (${{ matrix.name }})
+    needs: [api-tests, web-tests, docker-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Needed to push to the registry. No other job has it.
+      packages: write
+
+    strategy:
+      matrix:
+        include:
+          - { name: api, context: apps/api, target: runtime }
+          - { name: migrate, context: apps/api, target: migrate }
+          - { name: web, context: apps/web, target: '' }
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The source label links the package to this repository.
+      - name: Build the image
+        env:
+          NAME: ${{ matrix.name }}
+          CONTEXT: ${{ matrix.context }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker build ${TARGET:+--target "$TARGET"} \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --tag "release:$NAME" "$CONTEXT"
+
+      # The token is passed on standard input, so it appears in no command line.
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push the image
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
+          digest="$(bash .github/scripts/push-image.sh "release:$NAME" "$repository" "${GITHUB_REF_NAME#v}")"
+          echo "Published \`$repository:${GITHUB_REF_NAME#v}\` as \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
