@@ -1,0 +1,35 @@
+name: Security
+
+# No path filters: these checks are meant to be required on main and dev.
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  # New rules and newly published vulnerabilities appear without any code change.
+  schedule:
+    - cron: '23 2 * * 1' # Mondays, 02:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan history with Gitleaks
+        run: bash .github/scripts/gitleaks.sh "$PWD"

@@ -63,6 +63,20 @@ updates:
       - dependency-name: nginxinc/nginx-unprivileged
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
 
+  # Scanner images used by the security workflow.
+  - package-ecosystem: docker
+    directories: ['/.github/tools/*']
+    # Updates go through dev like any other change. Security updates still target main.
+    target-branch: dev
+    # Pull request and commit titles follow <type>(<scope>): <description>.
+    commit-message:
+      prefix: ci
+      include: scope
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
   # The PostgreSQL image in docker-compose.yml. Change the service image in
   # api-ci.yml in the same pull request: Dependabot does not update that one.
   - package-ecosystem: docker-compose
