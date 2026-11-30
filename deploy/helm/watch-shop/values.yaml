@@ -1,0 +1,30 @@
+# No secret belongs in this file or in any other values file. The chart reads them
+# from a Secret that already exists in the namespace, with these keys:
+#   DATABASE_URL  PostgreSQL connection string
+#   JWT_SECRET    signing key of at least 32 characters
+existingSecret: watch-shop-secrets
+
+# An image is taken by digest when one is given, otherwise by tag. An empty tag
+# means the chart's appVersion. Deploy by digest when it matters what runs: a tag
+# can be moved to another image, a digest cannot.
+api:
+  replicas: 2
+  image:
+    repository: ghcr.io/neverhavenamee/watchshop/api
+    tag: ''
+    digest: ''
+  config:
+    jwtTtlSeconds: 3600
+    authRateLimit: 10
+    # The number of proxies in front of the API: the ingress controller.
+    trustProxy: 1
+    logLevel: info
+
+web:
+  replicas: 2
+  image:
+    repository: ghcr.io/neverhavenamee/watchshop/web
+    tag: ''
+    digest: ''
+
+imagePullPolicy: IfNotPresent
