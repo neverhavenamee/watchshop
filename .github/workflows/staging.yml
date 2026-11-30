@@ -40,6 +40,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Runs the smoke test. Nothing is installed from npm.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
       - name: Install kind, kubectl and Helm
         run: |
           bash .github/scripts/install-tools.sh "$RUNNER_TEMP/bin"
@@ -61,6 +67,9 @@ jobs:
 
       - name: Deploy by digest to a new kind cluster
         run: bash .github/scripts/staging-deploy.sh "$RUNNER_TEMP/verified"
+
+      - name: Smoke test through the ingress
+        run: node .github/scripts/smoke-test.mjs http://127.0.0.1:8088
 
       # The cluster disappears with the runner, so this is the only record.
       - name: Show cluster state

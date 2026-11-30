@@ -17,8 +17,17 @@ Workflow, Helm chart, manifest và script luôn lấy từ `main`; chỉ image l
 |---|---|---|
 | Verify the release | [verify-release.sh](../.github/scripts/verify-release.sh): đọc digest của ba image, kiểm tra chữ ký, provenance và SBOM | Một image thiếu hoặc sai bất kỳ thứ gì |
 | Deploy by digest | [staging-deploy.sh](../.github/scripts/staging-deploy.sh): tạo cluster, cài Traefik, PostgreSQL, chart và dữ liệu mẫu | Rollout lỗi, hoặc pod không chạy đúng digest đã xác minh |
+| Smoke test | [smoke-test.mjs](../.github/scripts/smoke-test.mjs): gọi shop qua ingress như một người dùng | Bất kỳ phép kiểm tra nào sai |
 
 Bước xác minh chỉ chấp nhận chữ ký do `release.yml` tạo ra, cho đúng tag và đúng commit mà tag đang trỏ tới. Digest được đọc **một lần**: thứ được xác minh cũng là thứ được triển khai, kể cả khi tag bị đổi sau đó.
+
+## Smoke test
+
+Smoke test trả lời "bản vừa triển khai có dùng được không", không thay cho bộ test của API. Nó kiểm tra: trang web và Content-Security-Policy; danh sách sản phẩm có hàng; đăng ký, đăng nhập và sai mật khẩu; đặt một đơn, đúng giá của server và tồn kho giảm một; và vài lớp chặn quan trọng (không token thì `401`, khách không sửa được sản phẩm, không tự đăng ký làm admin, không đọc được đơn của người khác, phản hồi không chứa hash mật khẩu).
+
+Chỉ bước **chờ route sẵn sàng** được thử lại, vì ngay sau khi cài, Traefik có thể trả `503` trong vài giây. Bước này cần nhiều lần thành công liên tiếp. Các phép kiểm tra sau đó chỉ chạy **một lần**: thử lại chúng sẽ che mất lỗi chập chờn.
+
+Smoke test tạo tài khoản và đơn hàng thật, nên chỉ chạy trên môi trường dùng rồi bỏ. Giới hạn đăng ký mặc định là 10 lần mỗi 15 phút trên mỗi pod API, mỗi lượt dùng 3 lần, nên chạy lặp nhiều lần có thể bị `429`.
 
 ## Chạy trên máy
 
@@ -28,9 +37,10 @@ Cần Docker, kind, kubectl và Helm 4 như trong [kubernetes-local.md](kubernet
 verified="$(cygpath -m /tmp)/watch-shop-verified"
 MSYS_NO_PATHCONV=1 bash .github/scripts/verify-release.sh 0.1.0-rc.1 "$verified"
 bash .github/scripts/staging-deploy.sh "$verified"
+node .github/scripts/smoke-test.mjs http://127.0.0.1:8088
 ```
 
-Lệnh cuối chuyển `kubectl` sang cluster staging. Xóa khi xong:
+`staging-deploy.sh` chuyển `kubectl` sang cluster staging. Xóa khi xong:
 
 ```bash
 kind delete cluster --name watchshop-staging
