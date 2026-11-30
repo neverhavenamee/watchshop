@@ -25,10 +25,17 @@ spec:
     spec:
       restartPolicy: Never
       enableServiceLinks: false
+      {{- include "watch-shop.podSecurity" (dict "user" 1000) | nindent 6 }}
       containers:
         - name: migrate
           image: {{ include "watch-shop.image" (dict "root" . "image" .Values.migrate.image) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- include "watch-shop.containerSecurity" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           env:
             # Only what it needs: the migration job never sees the signing key.
             - name: DATABASE_URL
@@ -36,3 +43,7 @@ spec:
                 secretKeyRef:
                   name: {{ required "existingSecret is required" .Values.existingSecret }}
                   key: DATABASE_URL
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

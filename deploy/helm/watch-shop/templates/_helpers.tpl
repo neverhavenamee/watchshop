@@ -21,6 +21,29 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version }}
 {{- end -}}
 
+{{/*
+Pod settings shared by every workload. Together with the container settings below
+they meet the "restricted" Pod Security Standard.
+*/}}
+{{- define "watch-shop.podSecurity" -}}
+# The application never talks to the Kubernetes API, so it gets no token for it.
+automountServiceAccountToken: false
+securityContext:
+  runAsNonRoot: true
+  runAsUser: {{ .user }}
+  runAsGroup: {{ .user }}
+  seccompProfile:
+    type: RuntimeDefault
+{{- end -}}
+
+{{- define "watch-shop.containerSecurity" -}}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+{{- end -}}
+
 {{/* "repository@digest", or "repository:tag" with the appVersion as default tag. */}}
 {{- define "watch-shop.image" -}}
 {{- if .image.digest -}}
