@@ -27,4 +27,21 @@ web:
     tag: ''
     digest: ''
 
+# Use the same version as the API: the migrations are the ones that version needs.
+migrate:
+  # Counts from the start of the job, including retries.
+  timeoutSeconds: 180
+  image:
+    repository: ghcr.io/neverhavenamee/watchshop/migrate
+    tag: ''
+    digest: ''
+
+# The controller is not part of this chart; it has to be installed in the cluster.
+ingress:
+  enabled: true
+  className: traefik
+  # Empty accepts any host name.
+  host: ''
+  annotations: {}
+
 imagePullPolicy: IfNotPresent

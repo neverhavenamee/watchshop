@@ -1,0 +1,38 @@
+{{- if .Values.ingress.enabled }}
+{{- $context := dict "root" . "component" "ingress" }}
+# /api goes straight to the API and everything else to the web server. The browser
+# sees one origin, so no CORS settings are needed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "watch-shop.fullname" . }}
+  labels:
+    {{- include "watch-shop.labels" $context | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          # Matches /api and everything below it, but not /apix.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "watch-shop.fullname" . }}-api
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "watch-shop.fullname" . }}-web
+                port:
+                  name: http
+      {{- with .Values.ingress.host }}
+      host: {{ . | quote }}
+      {{- end }}
+{{- end }}

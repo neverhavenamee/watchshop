@@ -1,0 +1,38 @@
+{{- $context := dict "root" . "component" "migrate" }}
+# Runs before every install and upgrade. When it fails, Helm stops and the running
+# API is not touched. The API never migrates by itself: its copies would all try
+# at the same time.
+#
+# A rollback does not run it and does not undo a migration. Each migration must
+# therefore keep the previous version of the API working.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-migrate
+  labels:
+    {{- include "watch-shop.labels" $context | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    # The finished job is kept so its log can be read, until the next run.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: {{ .Values.migrate.timeoutSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "watch-shop.selectorLabels" $context | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      containers:
+        - name: migrate
+          image: {{ include "watch-shop.image" (dict "root" . "image" .Values.migrate.image) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            # Only what it needs: the migration job never sees the signing key.
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "existingSecret is required" .Values.existingSecret }}
+                  key: DATABASE_URL
