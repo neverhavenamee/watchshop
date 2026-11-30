@@ -5,6 +5,7 @@ import { pinoHttp } from 'pino-http';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
+import { createOrdersRouter } from './routes/orders.js';
 import { createProductsRouter } from './routes/products.js';
 
 export function createApp({
@@ -37,6 +38,7 @@ export function createApp({
 
   app.use('/api/auth', createAuthRouter({ db, tokens, rateLimit: authRateLimit }));
   app.use('/api/products', createProductsRouter({ db, tokens }));
+  app.use('/api/orders', createOrdersRouter({ db, tokens }));
 
   app.use(notFound);
   app.use(errorHandler);
