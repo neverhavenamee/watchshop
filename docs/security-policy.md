@@ -9,6 +9,7 @@
 | npm audit (apps/api, apps/web) | SCA, toàn bộ lockfile | Có lỗ hổng HIGH hoặc CRITICAL, **dù có bản vá hay không** | [audit-gate.mjs](../.github/scripts/audit-gate.mjs) |
 | Trivy repository scan | SCA và cấu hình Dockerfile | Lỗ hổng HIGH/CRITICAL **đã có bản vá**, hoặc lỗi cấu hình HIGH/CRITICAL | [trivy.sh](../.github/scripts/trivy.sh) |
 | Trivy image scan (api, migrate, web) | Package trong image | Lỗ hổng HIGH/CRITICAL **đã có bản vá** | [trivy.sh](../.github/scripts/trivy.sh) |
+| Helm chart checks | Lint, schema và cấu hình của manifest đã render | Chart hoặc manifest không hợp lệ, dùng `generateName`, hoặc có lỗi cấu hình HIGH/CRITICAL | [chart-check.sh](../.github/scripts/chart-check.sh) |
 | CodeQL | SAST cho JavaScript và workflow | Xem bên dưới | [codeql.yml](../.github/workflows/codeql.yml) |
 
 Khi phát hành, từng image được quét lại bằng đúng cổng Trivy này trước khi push ([release.md](release.md)). Ngoại lệ đã hết hạn cũng làm release dừng lại.
