@@ -54,6 +54,8 @@ jobs:
     timeout-minutes: 15
 
     strategy:
+      # One run reports the findings of every image.
+      fail-fast: false
       matrix:
         include:
           - { name: api, context: apps/api, target: runtime }
@@ -121,6 +123,9 @@ jobs:
       attestations: write
 
     strategy:
+      # Cancelling the other jobs could leave an image pushed but not yet signed or
+      # attested, and a pushed version cannot be released again.
+      fail-fast: false
       matrix:
         name: [api, migrate, web]
 
