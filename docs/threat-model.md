@@ -32,9 +32,9 @@ Cookie `HttpOnly` chặn được việc lấy token ra ngoài, nhưng cũng kh�
 - API chỉ nhận `imageUrl` dùng `https`.
 - Mã sản phẩm lấy từ địa chỉ trang chỉ được gồm chữ số trước khi ghép vào đường dẫn API.
 - Token có hạn dùng (mặc định 1 giờ). Khi API trả `401`, web xóa phiên.
+- Image web gửi **Content-Security-Policy** ([security-headers.conf](../apps/web/nginx/security-headers.conf)): chỉ chạy script và gọi request đến chính trang web, không cho script viết trực tiếp trong HTML. Ảnh sản phẩm được tải từ mọi địa chỉ `https`, nên mã độc vẫn có thể gửi dữ liệu ra ngoài qua địa chỉ ảnh. CSP này chỉ có khi web chạy bằng nginx, không có ở `npm run dev`.
 
 ### Chưa có
 
-- **Content-Security-Policy** cho trang web. Dự kiến thêm khi cấu hình nginx ở giai đoạn 8.
 - **Thu hồi token phía server.** Đăng xuất chỉ xóa token ở trình duyệt; token đã bị lấy vẫn dùng được đến khi hết hạn.
 - **HTTPS** chưa được cấu hình. Khi triển khai mà không có HTTPS, mật khẩu và token đi qua mạng ở dạng đọc được, nên chỉ được dùng tài khoản thử nghiệm.

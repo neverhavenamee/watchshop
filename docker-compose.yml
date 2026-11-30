@@ -1,3 +1,15 @@
+# "docker compose up -d --build --wait" runs the whole shop at http://127.0.0.1:8080.
+# "docker compose up -d db" starts only the database, for development.
+
+# Containers cannot change their own files, and cannot gain privileges.
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+# One definition, so the migration and the API cannot point at different databases.
+x-database-url: &database-url postgresql://${POSTGRES_USER:-watchshop}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-watchshop}
+
 services:
   db:
     image: postgres:18.7-alpine
@@ -18,6 +30,61 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Runs once and exits. The API only starts if every migration succeeded, so it
+  # never runs against an old schema. The API itself does not migrate: with several
+  # copies they would all try at the same time.
+  migrate:
+    <<: *hardening
+    image: watchshop-migrate:local
+    build:
+      context: apps/api
+      target: migrate
+    environment:
+      DATABASE_URL: *database-url
+    tmpfs: [/tmp]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # No published port: browsers reach the API through the web container only.
+  api:
+    <<: *hardening
+    image: watchshop-api:local
+    build:
+      context: apps/api
+      target: runtime
+    environment:
+      DATABASE_URL: *database-url
+      # Empty is allowed here so that "up -d db" works without it. The API itself
+      # refuses to start without a secret of at least 32 characters.
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-3600}
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-10}
+      # The one proxy in front of the API is the web container.
+      TRUST_PROXY: 1
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    <<: *hardening
+    image: watchshop-web:local
+    build:
+      context: apps/web
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:8080'
+    # The only places nginx needs to write: temporary files and the config that is
+    # generated at startup.
+    tmpfs:
+      - /tmp
+      - /etc/nginx/conf.d:uid=101,gid=101
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   db-data:

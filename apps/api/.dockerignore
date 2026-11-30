@@ -1,0 +1,11 @@
+# Allowlist: nothing is sent to the build unless it is named here, so a new local
+# file (such as a secret) cannot end up in an image by accident.
+*
+!package.json
+!package-lock.json
+!prisma.config.js
+!prisma
+!src
+
+# Environment files stay out even inside the allowed folders.
+**/.env*

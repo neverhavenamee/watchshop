@@ -1,0 +1,40 @@
+server {
+  listen 8080;
+  server_tokens off;
+  root /usr/share/nginx/html;
+
+  # Slightly above the API's own limit of 10 kB.
+  client_max_body_size 16k;
+
+  location = /healthz {
+    access_log off;
+    default_type text/plain;
+    return 200 "ok\n";
+  }
+
+  # The API sets its own security headers, so none are added here.
+  location /api/ {
+    proxy_pass ${API_UPSTREAM};
+    proxy_set_header Host $host;
+    # Replaced rather than appended to, so a client cannot send a false address to
+    # get around the API's rate limit. The API runs with TRUST_PROXY=1.
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+
+  # Vite puts a hash of the content in these file names, so they never change.
+  location /assets/ {
+    include /etc/nginx/snippets/security-headers.conf;
+    expires 1y;
+    # A missing file is a 404, not the application page.
+    try_files $uri =404;
+  }
+
+  # Every other address belongs to the single page app. The page is checked again
+  # on each visit so that a new release is picked up.
+  location / {
+    include /etc/nginx/snippets/security-headers.conf;
+    expires -1;
+    try_files $uri /index.html;
+  }
+}
