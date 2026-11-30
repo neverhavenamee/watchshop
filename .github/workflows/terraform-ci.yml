@@ -1,0 +1,33 @@
+name: Terraform CI
+
+# No path filters, for the same reason as API CI: this check can be required on main and dev.
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+
+# The job only needs to read the code. It has no AWS credentials, and nothing is
+# ever applied from here.
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the running check obsolete.
+concurrency:
+  group: terraform-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  terraform:
+    name: Terraform checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check format and validate
+        run: bash .github/scripts/terraform-check.sh "$PWD"
