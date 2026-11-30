@@ -3,31 +3,40 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/index.js';
 
+const DATABASE_URL = 'postgresql://user:secret-password@127.0.0.1:5432/watchshop';
+const validEnv = { NODE_ENV: 'test', DATABASE_URL };
+
 describe('loadConfig', () => {
   it('applies defaults to optional variables', () => {
-    expect(loadConfig({ NODE_ENV: 'test' })).toEqual({
+    expect(loadConfig(validEnv)).toEqual({
       nodeEnv: 'test',
       port: 3000,
+      databaseUrl: DATABASE_URL,
       logLevel: 'info',
     });
   });
 
   it('converts PORT to a number', () => {
-    expect(loadConfig({ NODE_ENV: 'test', PORT: '8080' }).port).toBe(8080);
+    expect(loadConfig({ ...validEnv, PORT: '8080' }).port).toBe(8080);
   });
 
   it.each([
-    ['NODE_ENV is missing', {}, 'NODE_ENV'],
+    ['NODE_ENV is missing', { NODE_ENV: undefined }, 'NODE_ENV'],
     ['NODE_ENV is unknown', { NODE_ENV: 'staging' }, 'NODE_ENV'],
-    ['PORT is not a number', { NODE_ENV: 'test', PORT: 'abc' }, 'PORT'],
-    ['PORT is out of range', { NODE_ENV: 'test', PORT: '70000' }, 'PORT'],
-    ['LOG_LEVEL is unknown', { NODE_ENV: 'test', LOG_LEVEL: 'loud' }, 'LOG_LEVEL'],
-  ])('rejects the environment when %s', (_case, env, variable) => {
-    expect(() => loadConfig(env)).toThrow(variable);
+    ['DATABASE_URL is missing', { DATABASE_URL: undefined }, 'DATABASE_URL'],
+    ['DATABASE_URL is not PostgreSQL', { DATABASE_URL: 'mysql://localhost/db' }, 'DATABASE_URL'],
+    ['PORT is not a number', { PORT: 'abc' }, 'PORT'],
+    ['PORT is out of range', { PORT: '70000' }, 'PORT'],
+    ['LOG_LEVEL is unknown', { LOG_LEVEL: 'loud' }, 'LOG_LEVEL'],
+  ])('rejects the environment when %s', (_case, overrides, variable) => {
+    expect(() => loadConfig({ ...validEnv, ...overrides })).toThrow(variable);
   });
 
-  it('does not print rejected values', () => {
-    expect(() => loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'private-value' })).toThrow(
+  it.each([
+    ['LOG_LEVEL', 'private-value'],
+    ['DATABASE_URL', 'mysql://user:private-value@localhost/db'],
+  ])('does not print a rejected %s value', (variable, value) => {
+    expect(() => loadConfig({ ...validEnv, [variable]: value })).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining('private-value') }),
     );
   });
