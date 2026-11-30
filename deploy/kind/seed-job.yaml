@@ -1,10 +1,13 @@
 # Adds the demo watches to the local database. Run it after the chart is installed:
-#   kubectl create -f deploy/kind/seed-job.yaml
-# It creates no administrator. The image version must match the installed chart.
+#   kubectl apply -f deploy/kind/seed-job.yaml
+# A finished job cannot be run again: to repeat it, delete it first. It creates no
+# administrator. The image version must match the installed chart.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  generateName: watch-shop-seed-
+  # A fixed name on purpose: Trivy reports nothing for an object that only has
+  # generateName, however it is configured.
+  name: watch-shop-seed
   namespace: watch-shop
 spec:
   backoffLimit: 2
