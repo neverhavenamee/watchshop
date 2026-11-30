@@ -1,6 +1,6 @@
 # Threat model
 
-Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose và build trên GitHub Actions**. Kubernetes, AWS và quy trình phát hành chưa có; cần cập nhật khi thêm chúng. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md).
+Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose, build và phát hành image trên GitHub Actions**. Kubernetes và AWS chưa có; cần cập nhật khi thêm chúng. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
 
 ## Cần bảo vệ
 
@@ -56,11 +56,13 @@ Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ m�
 | P2 | Action bên thứ ba bị thay mã | Ghim theo commit SHA; `permissions` tối thiểu | Mã tại SHA đó vẫn phải tin cậy; một số action còn tải thêm công cụ khi chạy |
 | P3 | Công cụ quét bị cài mã độc | Ghim theo digest; kiểm tra chữ ký Trivy khi nâng cấp; không cấp Docker socket, token hay secret | Container Trivy cần mạng để tải dữ liệu lỗ hổng. Chữ ký không được kiểm tra tự động; Gitleaks không có mạng |
 | P4 | Dependency bị cài mã độc | Lockfile và `npm ci`; chờ 7 ngày trước khi nhận bản mới; npm audit và dependency review | Cổng chỉ biết lỗ hổng **đã công bố**. `npm ci` vẫn chạy install script trong CI |
-| P5 | PR từ fork lấy secret | Không dùng `pull_request_target`; workflow không dùng secret của repository | Giữ nguyên điều này khi thêm bước phát hành |
+| P5 | PR từ fork lấy secret hoặc quyền ghi | Không dùng `pull_request_target`; không có secret tự khai báo. Quyền ghi package chỉ có ở job `Publish`, chạy khi push tag | Người push được tag là người chạy được job này (P10) |
 | P6 | Commit nhầm secret | `.gitignore`; Gitleaks quét toàn bộ lịch sử | CI phát hiện **sau khi** secret đã công khai. Cần bật Secret scanning và Push protection trên GitHub để chặn lúc push |
 | P7 | Image nền bị thay đổi | Dockerfile ghim theo digest; quét image | **PostgreSQL chỉ ghim theo tag** và không được quét |
 | P8 | Package hệ điều hành không tái lập được | Chữ ký của kho Alpine và nginx.org; phiên bản nginx được ghim | Khối vá tạm của image web phụ thuộc nội dung kho tại lúc build |
 | P9 | Cổng luôn xanh vì không quét gì | Gitleaks, npm audit và Trivy fail khi không đọc được dữ liệu; có kiểm tra thử các trường hợp này | CodeQL và dependency review dựa vào hành vi mặc định của GitHub |
+| P10 | Phát hành mã chưa được review | Release từ chối tag không nằm trên `main`; job build không có quyền ghi | Người có quyền ghi vẫn có thể gắn tag vào commit đã sửa workflow. Cần ruleset cho tag `v*` và giữ ít người có quyền ghi |
+| P11 | Image trong registry bị thay | Ký và chứng thực theo digest; pipeline không ghi đè phiên bản đã có | Ai có quyền ghi package vẫn đổi được tag bằng tay. **Chữ ký chỉ có tác dụng khi bên triển khai xác minh nó** |
 
 ## Ưu tiên xử lý
 

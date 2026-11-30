@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Scans the repository (dependencies and Dockerfiles) or a saved image.
+# Scans the repository (dependencies and Dockerfiles) or a saved image, or lists
+# what a saved image contains.
 #
 #   bash .github/scripts/trivy.sh repo  <repository directory> <output directory>
 #   bash .github/scripts/trivy.sh image <image.tar>            <output directory>
+#   bash .github/scripts/trivy.sh sbom  <image.tar>            <output directory>
 #
 # <output directory>/trivy.sarif lists every HIGH and CRITICAL finding. The script
 # fails only for those that can be fixed: a vulnerability with a patched version,
-# or any misconfiguration. See docs/security-policy.md.
+# or any misconfiguration. See docs/security-policy.md. "sbom" writes
+# <output directory>/sbom.cdx.json (CycloneDX) and has no gate.
 #
 # The scanner gets no Docker socket (which would amount to control of the machine)
 # and no environment variables or tokens. Images are handed to it as files.
@@ -56,6 +59,9 @@ case "$mode" in
     scan=(image --scanners vuln --input /image.tar)
     expected=()
     ;;
+  sbom)
+    mounts+=(--volume "$target:/image.tar:ro")
+    ;;
   *)
     echo "Unknown mode: $mode" >&2
     exit 2
@@ -66,6 +72,17 @@ trivy() {
   docker run --rm --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" --env HOME=/tmp "${mounts[@]}" "$image" "$@"
 }
+
+if [ "$mode" = sbom ]; then
+  trivy image --cache-dir /cache --skip-version-check --disable-telemetry \
+    --input /image.tar --format cyclonedx --output /out/sbom.cdx.json
+  # An empty list would be signed and published as if it were the truth.
+  if ! grep -qF 'pkg:apk/' "$out/sbom.cdx.json"; then
+    echo "::error::The SBOM does not list the operating system packages of the image"
+    exit 1
+  fi
+  exit 0
+fi
 
 trivy "${scan[0]}" "${common[@]}" "${scan[@]:1}" --format json --output /out/trivy.json
 
