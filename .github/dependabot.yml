@@ -1,0 +1,38 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /apps/api
+    # Updates go through dev like any other change. Security updates still target main.
+    target-branch: dev
+    # Pull request and commit titles follow <type>(<scope>): <description>.
+    commit-message:
+      prefix: build
+      include: scope
+    schedule:
+      interval: weekly
+    # Wait before adopting a new release, so a bad or compromised one has time to
+    # be noticed. Dependabot security updates are not delayed by this.
+    cooldown:
+      default-days: 7
+    # One pull request for small updates; major versions stay separate for review.
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Updates the pinned action SHAs and the version comments next to them.
+  - package-ecosystem: github-actions
+    directory: /
+    # Updates go through dev like any other change. Security updates still target main.
+    target-branch: dev
+    # Pull request and commit titles follow <type>(<scope>): <description>.
+    commit-message:
+      prefix: ci
+      include: scope
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
