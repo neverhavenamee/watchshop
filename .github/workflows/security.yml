@@ -1,0 +1,171 @@
+name: Security
+
+# No path filters: these checks are meant to be required on main and dev.
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  # New rules and newly published vulnerabilities appear without any code change.
+  schedule:
+    - cron: '23 2 * * 1' # Mondays, 02:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan history with Gitleaks
+        run: bash .github/scripts/gitleaks.sh "$PWD"
+
+  trivy-repository:
+    name: Trivy repository scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Needed to upload the results to code scanning.
+      security-events: write
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan dependencies and Dockerfiles
+        run: bash .github/scripts/trivy.sh repo "$PWD" "$RUNNER_TEMP/trivy-report"
+
+      # Uploaded even when the gate fails. Pull requests from forks get a read-only
+      # token, so they cannot upload.
+      - name: Upload results to code scanning
+        if: >-
+          (success() || failure()) &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-report/trivy.sarif
+          category: trivy-repository
+
+  # Images are built here again so that the weekly run scans them with the latest
+  # vulnerability data, even when no code has changed.
+  trivy-image:
+    name: Trivy image scan (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: api, context: apps/api, target: runtime }
+          - { name: migrate, context: apps/api, target: migrate }
+          - { name: web, context: apps/web, target: '' }
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image and save it to a file
+        env:
+          NAME: ${{ matrix.name }}
+          CONTEXT: ${{ matrix.context }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker build ${TARGET:+--target "$TARGET"} --tag "scan:$NAME" "$CONTEXT"
+          docker save "scan:$NAME" --output "$RUNNER_TEMP/image.tar"
+
+      - name: Scan the image
+        run: bash .github/scripts/trivy.sh image "$RUNNER_TEMP/image.tar" "$RUNNER_TEMP/trivy-report"
+
+      - name: Upload results to code scanning
+        if: >-
+          (success() || failure()) &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-report/trivy.sarif
+          category: trivy-image-${{ matrix.name }}
+
+  # Looks only at what a pull request changes, and stops a vulnerable dependency
+  # before it reaches main. Needs the repository's dependency graph to be enabled.
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          # The default skips development packages, which still run in CI.
+          fail-on-scopes: runtime, development, unknown
+          # Licence rules are not part of this project's policy.
+          license-check: false
+
+  # Checks everything already installed, because a dependency that was fine when it
+  # was added can be reported as vulnerable later.
+  audit:
+    name: npm audit (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [apps/api, apps/web]
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Test the audit gate
+        run: node --test .github/scripts/*.test.mjs
+
+      # Reads only the lockfile, so nothing is installed and no package code runs.
+      # npm exits with an error when it finds anything; the gate decides instead,
+      # and it fails if there is no report.
+      - name: Audit dependencies
+        working-directory: ${{ matrix.project }}
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          npm audit --package-lock-only --json > "$RUNNER_TEMP/audit.json" || true
+          node "$GITHUB_WORKSPACE/.github/scripts/audit-gate.mjs" \
+            "$RUNNER_TEMP/audit.json" "$GITHUB_WORKSPACE/.github/audit-exceptions.json" "$PROJECT"

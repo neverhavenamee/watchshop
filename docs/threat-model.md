@@ -1,6 +1,74 @@
 # Threat model
 
-> Tài liệu này hiện chỉ ghi quyết định về cách web giữ token. Threat model đầy đủ được bổ sung ở giai đoạn 9.
+Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose và build trên GitHub Actions**. Kubernetes, AWS và quy trình phát hành chưa có; cần cập nhật khi thêm chúng. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md).
+
+## Cần bảo vệ
+
+- Tài khoản: email, mật khẩu (lưu dạng bcrypt hash), thông tin liên hệ.
+- Token đăng nhập và `JWT_SECRET`.
+- Đơn hàng, giá và tồn kho.
+- Mã nguồn, pipeline và image tạo ra từ pipeline.
+
+## Luồng dữ liệu và ranh giới tin cậy
+
+```mermaid
+flowchart LR
+  user[Trình duyệt]
+  subgraph host[Máy chạy Docker Compose]
+    web[web: nginx]
+    api[api: Node.js]
+    db[(PostgreSQL)]
+    migrate[migrate]
+  end
+  user -- "HTTP, chưa có TLS" --> web
+  web -- /api --> api
+  api --> db
+  migrate --> db
+```
+
+Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ mở cổng web và cổng database trên `127.0.0.1`.
+
+## Mối đe dọa với ứng dụng
+
+| ID | Mối đe dọa | Đang có | Còn lại |
+|---|---|---|---|
+| A1 | Đoán mật khẩu | bcrypt; mật khẩu từ 12 ký tự; giới hạn số lần đăng nhập sai | Bộ đếm nằm trong bộ nhớ từng bản chạy; không khóa tài khoản |
+| A2 | Dò email đã đăng ký | Đăng nhập trả cùng một lỗi và tốn thời gian tương đương | **Đăng ký trả 409** khi email đã tồn tại, nên vẫn dò được (chậm lại bởi giới hạn đăng ký) |
+| A3 | Giả mạo hoặc dùng lại token | HS256 cố định; kiểm tra issuer, audience và hạn; vai trò đọc lại từ database ở mỗi request | Không thu hồi được token trước khi hết hạn, trừ khi xóa người dùng |
+| A4 | Tự nâng quyền | Schema từ chối trường lạ; vai trò không lấy từ request; route ghi yêu cầu admin | |
+| A5 | Xem đơn của người khác | Truy vấn luôn lọc theo người dùng; trả 404 cho đơn của người khác | Id đơn tăng dần, nên ước đoán được số lượng đơn |
+| A6 | Sửa giá hoặc tổng tiền | Server tự lấy giá và tính tổng bằng số thập phân | |
+| A7 | Bán quá tồn kho | Trừ kho có điều kiện trong một transaction; khóa theo thứ tự cố định | **Admin sửa tồn kho ghi đè giá trị**, có thể làm mất lượng vừa bị đơn hàng trừ |
+| A8 | Giữ hết hàng | Mỗi dòng tối đa 10, mỗi đơn tối đa 20 dòng | **Đặt hàng không bị giới hạn tần suất**, chưa có thanh toán, chỉ admin hủy được đơn |
+| A9 | Đặt trùng đơn | Web khóa nút khi đang gửi | API không có idempotency key |
+| A10 | SQL injection | Prisma dùng tham số; ký tự đại diện trong tìm kiếm được escape | Query viết tay thêm sau này phải được review |
+| A11 | Quá tải API | Giới hạn kích thước request; phân trang có trần | Không có giới hạn tần suất chung |
+| A12 | Lộ thông tin qua lỗi và log | Lỗi 500 trả thông báo chung; log che `Authorization` và cookie; không log body lỗi | Log có địa chỉ IP và query string; chưa có nơi lưu log lâu dài làm bằng chứng |
+| A13 | Nghe lén trên mạng | | **Chưa có HTTPS.** Kết nối đến database cũng không dùng TLS |
+| A14 | Chiếm API rồi phá database | Container không phải root, filesystem chỉ đọc, không có capability | **API và migration dùng chung tài khoản database chủ sở hữu** (trong image PostgreSQL là superuser). Cần tách một tài khoản chỉ đọc ghi dữ liệu cho API |
+| A15 | Đọc secret từ cấu hình | Không có giá trị mặc định; `.env` bị git và Docker build bỏ qua | Secret truyền bằng biến môi trường, ai điều khiển được Docker đều đọc được |
+
+## Mối đe dọa với pipeline
+
+| ID | Mối đe dọa | Đang có | Còn lại |
+|---|---|---|---|
+| P1 | Đưa code xấu thẳng vào `main` hoặc `dev` | Quy trình Pull Request và các check | **Check chỉ bắt buộc khi `main` và `dev` có branch protection hoặc ruleset yêu cầu check đó.** Đây là cấu hình trên GitHub, không nằm trong repository, nên phải kiểm tra trực tiếp |
+| P2 | Action bên thứ ba bị thay mã | Ghim theo commit SHA; `permissions` tối thiểu | Mã tại SHA đó vẫn phải tin cậy; một số action còn tải thêm công cụ khi chạy |
+| P3 | Công cụ quét bị cài mã độc | Ghim theo digest; kiểm tra chữ ký Trivy khi nâng cấp; không cấp Docker socket, token hay secret | Container Trivy cần mạng để tải dữ liệu lỗ hổng. Chữ ký không được kiểm tra tự động; Gitleaks không có mạng |
+| P4 | Dependency bị cài mã độc | Lockfile và `npm ci`; chờ 7 ngày trước khi nhận bản mới; npm audit và dependency review | Cổng chỉ biết lỗ hổng **đã công bố**. `npm ci` vẫn chạy install script trong CI |
+| P5 | PR từ fork lấy secret | Không dùng `pull_request_target`; workflow không dùng secret của repository | Giữ nguyên điều này khi thêm bước phát hành |
+| P6 | Commit nhầm secret | `.gitignore`; Gitleaks quét toàn bộ lịch sử | CI phát hiện **sau khi** secret đã công khai. Cần bật Secret scanning và Push protection trên GitHub để chặn lúc push |
+| P7 | Image nền bị thay đổi | Dockerfile ghim theo digest; quét image | **PostgreSQL chỉ ghim theo tag** và không được quét |
+| P8 | Package hệ điều hành không tái lập được | Chữ ký của kho Alpine và nginx.org; phiên bản nginx được ghim | Khối vá tạm của image web phụ thuộc nội dung kho tại lúc build |
+| P9 | Cổng luôn xanh vì không quét gì | Gitleaks, npm audit và Trivy fail khi không đọc được dữ liệu; có kiểm tra thử các trường hợp này | CodeQL và dependency review dựa vào hành vi mặc định của GitHub |
+
+## Ưu tiên xử lý
+
+1. Bật branch protection hoặc ruleset có check bắt buộc cho `main` và `dev` (P1).
+2. Tách tài khoản database cho API (A14).
+3. HTTPS trước khi dùng dữ liệu thật (A13).
+4. Từ chối cập nhật tồn kho đã cũ (A7).
+5. Giới hạn đặt hàng và cho phép đơn chưa xử lý tự hết hạn (A8).
 
 ## Web giữ token đăng nhập ở đâu
 
@@ -15,7 +83,7 @@
 
 **Lý do:** cách này không để lại token trên máy người dùng và không phải sửa API. Đổi lại, tải lại trang hoặc tự gõ địa chỉ vào thanh địa chỉ sẽ làm mất phiên đăng nhập. Với dự án học tập, bất tiện này chấp nhận được. Nếu cần giữ phiên, hướng nên xem xét là cookie `HttpOnly`, `Secure`, `SameSite` kèm chống CSRF.
 
-## Rủi ro còn lại: XSS
+### Rủi ro còn lại: XSS
 
 Giữ token trong bộ nhớ **không chống được XSS**. Mã độc chạy được trong trang vẫn có thể:
 
@@ -25,7 +93,7 @@ Giữ token trong bộ nhớ **không chống được XSS**. Mã độc chạy 
 
 Cookie `HttpOnly` chặn được việc lấy token ra ngoài, nhưng cũng không ngăn được mã độc gọi API từ chính trang đó. Vì vậy mục tiêu chính là không để XSS xảy ra.
 
-### Biện pháp đang có
+Biện pháp đang có:
 
 - React tự escape nội dung hiển thị.
 - ESLint chặn thuộc tính JSX `dangerouslySetInnerHTML`. Luật này **không** bắt được thuộc tính truyền qua spread hoặc việc gán `innerHTML` trực tiếp, nên vẫn cần review code.
@@ -34,7 +102,4 @@ Cookie `HttpOnly` chặn được việc lấy token ra ngoài, nhưng cũng kh�
 - Token có hạn dùng (mặc định 1 giờ). Khi API trả `401`, web xóa phiên.
 - Image web gửi **Content-Security-Policy** ([security-headers.conf](../apps/web/nginx/security-headers.conf)): chỉ chạy script và gọi request đến chính trang web, không cho script viết trực tiếp trong HTML. Ảnh sản phẩm được tải từ mọi địa chỉ `https`, nên mã độc vẫn có thể gửi dữ liệu ra ngoài qua địa chỉ ảnh. CSP này chỉ có khi web chạy bằng nginx, không có ở `npm run dev`.
 
-### Chưa có
-
-- **Thu hồi token phía server.** Đăng xuất chỉ xóa token ở trình duyệt; token đã bị lấy vẫn dùng được đến khi hết hạn.
-- **HTTPS** chưa được cấu hình. Khi triển khai mà không có HTTPS, mật khẩu và token đi qua mạng ở dạng đọc được, nên chỉ được dùng tài khoản thử nghiệm.
+Chưa có: **thu hồi token phía server** (đăng xuất chỉ xóa token ở trình duyệt) và **HTTPS**. Khi triển khai mà không có HTTPS, mật khẩu và token đi qua mạng ở dạng đọc được, nên chỉ được dùng tài khoản thử nghiệm.

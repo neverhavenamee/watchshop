@@ -13,6 +13,24 @@ RUN npm run build
 # This nginx variant runs as an ordinary user and listens on port 8080.
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine3.24-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6
 
+# TEMPORARY: security fixes that no published base image contains yet. nginx comes
+# from nginx.org's own package repository, whose signing key the base image already
+# trusts. Dependabot does not update the nginx version below.
+# The first command stops the build once the base image has this nginx or a newer
+# one, because installing the pinned version would then downgrade it. Remove this
+# whole block when that happens.
+USER 0
+RUN current="$(nginx -v 2>&1)" && current="${current##*/}" \
+  && if [ "$(apk version -t "$current" 1.30.8)" != "<" ]; then \
+    echo "The base image has nginx $current: remove the temporary block" >&2; exit 1; \
+  fi \
+  && apk upgrade --no-cache \
+  && apk add --no-cache \
+    --repository "https://nginx.org/packages/alpine/v$(cut -d. -f1,2 /etc/alpine-release)/main" \
+    nginx=1.30.8-r1 \
+  # The package's new default configuration; the unprivileged one is kept.
+  && rm -f /etc/nginx/*.apk-new /etc/nginx/conf.d/*.apk-new
+
 # Where /api is forwarded to. It is filled into the config when the container
 # starts. The filter keeps nginx variables such as $uri from being replaced.
 ENV API_UPSTREAM=http://api:3000 \
