@@ -15,6 +15,7 @@ kubeconfig
 
 # Terraform (.terraform.lock.hcl is committed on purpose)
 .terraform/
+backend.hcl
 *.tfstate
 *.tfstate.*
 *.tfvars
