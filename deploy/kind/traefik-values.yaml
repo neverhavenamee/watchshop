@@ -1,0 +1,42 @@
+# Traefik, the ingress controller of the local cluster. Installed with its own
+# chart, version 42.4.1, which already runs it as an ordinary user with a read-only
+# filesystem and no capabilities.
+image:
+  # Traefik v3.7.19. Pinned by digest; update together with the chart version.
+  tag: v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
+
+# Only standard Ingress objects are read, so Traefik's own resource types are not
+# needed.
+providers:
+  kubernetesCRD:
+    enabled: false
+  kubernetesIngress:
+    enabled: true
+
+ingressRoute:
+  dashboard:
+    enabled: false
+api:
+  dashboard: false
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+# kind forwards 127.0.0.1:8088 on this machine to node port 30080.
+service:
+  spec:
+    type: NodePort
+ports:
+  web:
+    nodePort: 30080
+  websecure:
+    expose:
+      default: false
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

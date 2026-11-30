@@ -1,0 +1,58 @@
+# Adds the demo watches to the local database. Run it after the chart is installed:
+#   kubectl create -f deploy/kind/seed-job.yaml
+# It creates no administrator. The image version must match the installed chart.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: watch-shop-seed-
+  namespace: watch-shop
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      # The labels of the migration job, so its network policy applies here too.
+      labels:
+        app.kubernetes.io/name: watch-shop
+        app.kubernetes.io/instance: watch-shop
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: ghcr.io/neverhavenamee/watchshop/migrate:0.1.0-rc.1
+          command: [node, prisma/seed.js]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: watch-shop-secrets
+                  key: DATABASE_URL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: '1'
+              memory: 384Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
