@@ -74,6 +74,45 @@ variable "database_deletion_protection" {
   default     = false
 }
 
+variable "github_owner" {
+  type    = string
+  default = "neverhavenamee"
+}
+
+variable "github_owner_id" {
+  description = "Numeric ID of the owner: https://api.github.com/repos/<owner>/<repository>, owner.id."
+  type        = number
+  default     = 89091479
+}
+
+variable "github_repository" {
+  type    = string
+  default = "watchshop"
+}
+
+variable "github_repository_id" {
+  description = "Numeric ID of the repository, from the same address, id."
+  type        = number
+  default     = 1478007659
+}
+
+variable "github_environment" {
+  description = "GitHub environment whose jobs may take the deploy role."
+  type        = string
+  default     = "production"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_-]+$", var.github_environment))
+    error_message = "Give the exact environment name, without wildcards."
+  }
+}
+
+variable "app_namespace" {
+  description = "The only namespace the deploy role can change."
+  type        = string
+  default     = "watch-shop"
+}
+
 variable "vpc_cidr" {
   description = "Address range of the network. The subnets are cut out of it."
   type        = string

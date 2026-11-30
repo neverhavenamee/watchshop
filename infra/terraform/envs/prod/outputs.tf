@@ -6,6 +6,16 @@ output "configure_kubectl" {
   value = "aws eks update-kubeconfig --region ${var.region} --name ${aws_eks_cluster.this.name}"
 }
 
+output "github_deploy_role_arn" {
+  description = "Set as a variable of the production environment on GitHub."
+  value       = aws_iam_role.deploy.arn
+}
+
+output "github_subject" {
+  description = "The only token subject the deploy role accepts."
+  value       = local.github_subject
+}
+
 output "ecr_repository_urls" {
   value = { for name, repository in aws_ecr_repository.this : name => repository.repository_url }
 }
