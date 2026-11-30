@@ -69,7 +69,28 @@ jobs:
         run: bash .github/scripts/staging-deploy.sh "$RUNNER_TEMP/verified"
 
       - name: Smoke test through the ingress
+        id: smoke
         run: node .github/scripts/smoke-test.mjs http://127.0.0.1:8088
+
+      # Dynamic testing (DAST) of the running shop, and only of this one.
+      - name: ZAP baseline scan of the web
+        run: bash .github/scripts/zap-scan.sh baseline "$RUNNER_TEMP/zap"
+
+      # Also runs when the baseline scan failed, so one run reports both.
+      - name: ZAP scan of the API
+        if: (success() || failure()) && steps.smoke.outcome == 'success'
+        run: bash .github/scripts/zap-scan.sh api "$RUNNER_TEMP/zap"
+
+      # Anyone who can read the repository can download these. They describe a
+      # public project, and the scan token died with the cluster.
+      - name: Keep the ZAP reports
+        if: always() && steps.smoke.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-reports
+          path: ${{ runner.temp }}/zap/
+          if-no-files-found: error
+          retention-days: 14
 
       # The cluster disappears with the runner, so this is the only record.
       - name: Show cluster state

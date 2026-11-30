@@ -45,8 +45,13 @@ bash deploy/kind/create-secrets.sh
 k apply -f deploy/kind/postgres.yaml
 k -n watch-shop rollout status statefulset/postgres --timeout=4m
 
+# The only setting that differs from the chart's defaults. With the normal limit of
+# 10, ZAP would mostly get "429 Too Many Requests" from the register and login
+# routes and barely test them. 1000 is the highest value the API accepts. The limit
+# itself is covered by the API tests.
 helm --kube-context "$context" upgrade --install watch-shop deploy/helm/watch-shop \
   --namespace watch-shop --reset-values --values "$verified/values.yaml" \
+  --set api.config.authRateLimit=1000 \
   --wait --rollback-on-failure --timeout 5m
 
 # The seed manifest names an image by tag. Here it gets the verified digest, and
