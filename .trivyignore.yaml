@@ -1,0 +1,19 @@
+# Exceptions to the Trivy gates. Each one needs a reason and an expiry date at most
+# 30 days away: see docs/security-policy.md.
+misconfigurations:
+  - id: AWS-0040
+    paths:
+      - infra/terraform/envs/prod/eks.tf
+    statement: >-
+      The Kubernetes API has a public endpoint so that GitHub's runners can deploy.
+      Every request needs IAM credentials with an access entry. Accepted in
+      docs/threat-model.md for a learning cluster that is destroyed after use.
+    expired_at: 2026-12-30
+  - id: AWS-0041
+    paths:
+      - infra/terraform/envs/prod/eks.tf
+    statement: >-
+      GitHub's runners have no fixed addresses, so the public endpoint accepts all
+      of them. Set cluster_public_access_cidrs to narrow it when nothing deploys
+      from GitHub. See docs/threat-model.md.
+    expired_at: 2026-12-30
