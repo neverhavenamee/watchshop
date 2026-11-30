@@ -11,6 +11,8 @@
 | Trivy image scan (api, migrate, web) | Package trong image | Lỗ hổng HIGH/CRITICAL **đã có bản vá** | [trivy.sh](../.github/scripts/trivy.sh) |
 | CodeQL | SAST cho JavaScript và workflow | Xem bên dưới | [codeql.yml](../.github/workflows/codeql.yml) |
 
+Khi phát hành, từng image được quét lại bằng đúng cổng Trivy này trước khi push ([release.md](release.md)). Ngoại lệ đã hết hạn cũng làm release dừng lại.
+
 `npm audit` chặt hơn quy tắc "đã có bản vá": npm báo "không có bản vá" cả khi bản vá đã tồn tại nhưng một package cha đang giữ phiên bản cũ.
 
 Các cổng cũng **fail khi không quét được**: không có lịch sử git, không nhận được báo cáo, hoặc thiếu đối tượng phải quét. Một lần quét không đọc gì cả trông giống hệt một lần quét sạch.
@@ -66,7 +68,7 @@ vulnerabilities:
 
 ## Cập nhật công cụ quét
 
-Action được ghim theo commit SHA, image được ghim theo digest. Dependabot đề xuất bản mới sau 7 ngày, gồm cả image Gitleaks và Trivy trong [.github/tools](../.github/tools).
+Action được ghim theo commit SHA, image được ghim theo digest. Dependabot đề xuất bản mới sau 7 ngày, gồm cả image Gitleaks, Trivy và cosign trong [.github/tools](../.github/tools). Image cosign chạy trong job có quyền ghi và chỉ được dùng khi phát hành, nên PR nâng nó **không được CI chạy thử**; hãy đọc release notes và phát hành một bản `-rc` sau khi merge. Khi nâng cosign, cập nhật cả digest trong lệnh bên dưới và trong [release.md](release.md).
 
 Công cụ quét chạy trong pipeline, nên bản thân nó cũng là mục tiêu tấn công. Tháng 3/2026, bản phát hành và GitHub Action của Trivy bị cài mã độc ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). Vì vậy dự án chạy thẳng image Trivy, không dùng `trivy-action`, và không cấp Docker socket cho nó.
 

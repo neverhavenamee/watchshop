@@ -7,6 +7,8 @@ on:
     branches: [main, dev]
   push:
     branches: [main, dev]
+  # The release workflow runs these jobs again for a version tag.
+  workflow_call:
 
 # The jobs only need to read the code. Images are built here but never pushed.
 permissions:
@@ -14,7 +16,8 @@ permissions:
 
 # A newer push to the same pull request makes the running check obsolete.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Written out for the same reason as in API CI.
+  group: docker-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
