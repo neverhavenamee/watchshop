@@ -57,6 +57,23 @@ variable "log_retention_days" {
   default     = 7
 }
 
+variable "database_engine_version" {
+  description = "PostgreSQL major version."
+  type        = string
+  default     = "18"
+}
+
+variable "database_instance_class" {
+  type    = string
+  default = "db.t4g.micro"
+}
+
+variable "database_deletion_protection" {
+  description = "Refuse to delete the database. Switch on before keeping real data."
+  type        = bool
+  default     = false
+}
+
 variable "vpc_cidr" {
   description = "Address range of the network. The subnets are cut out of it."
   type        = string
