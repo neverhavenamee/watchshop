@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -6,6 +7,7 @@ import { seedCatalog } from '../../prisma/seed-catalog.js';
 import { createApp } from '../../src/app.js';
 import { createDb } from '../../src/lib/db.js';
 import { createLogger } from '../../src/lib/logger.js';
+import { createTokenService } from '../../src/lib/tokens.js';
 
 // These tests write data, so they use their own variable instead of DATABASE_URL
 // to avoid touching a database by accident.
@@ -18,6 +20,7 @@ if (process.env.CI && !databaseUrl) {
 
 describe.skipIf(!databaseUrl)('with a real database', () => {
   const email = `seed-test-${process.pid}@example.test`;
+  const customerEmail = `auth-test-${process.pid}@example.test`;
   let db;
 
   beforeAll(() => {
@@ -25,7 +28,7 @@ describe.skipIf(!databaseUrl)('with a real database', () => {
   });
 
   afterAll(async () => {
-    await db?.user.deleteMany({ where: { email } });
+    await db?.user.deleteMany({ where: { email: { in: [email, customerEmail] } } });
     await db?.$disconnect();
   });
 
@@ -35,6 +38,32 @@ describe.skipIf(!databaseUrl)('with a real database', () => {
     const response = await request(app).get('/api/health/ready');
 
     expect(response.status).toBe(200);
+  });
+
+  it('registers, logs in and reads the current user', async () => {
+    const tokens = createTokenService({ secret: randomBytes(32).toString('hex'), ttlSeconds: 600 });
+    const app = createApp({ logger: createLogger({ level: 'silent' }), db, tokens });
+    const account = { email: customerEmail, password: 'a-long-test-password' };
+    const register = () =>
+      request(app)
+        .post('/api/auth/register')
+        .send({ ...account, firstName: 'Ann', lastName: 'Tester' });
+
+    const created = await register();
+    // The real unique index, not a simulated error.
+    const duplicate = await register();
+    const login = await request(app).post('/api/auth/login').send(account);
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${login.body.token}`);
+
+    expect([created.status, duplicate.status, login.status, me.status]).toEqual([
+      201, 409, 200, 200,
+    ]);
+    expect(me.body.user).toMatchObject({ email: customerEmail, role: 'CUSTOMER' });
+    for (const response of [created, login, me]) {
+      expect(response.body.user).not.toHaveProperty('passwordHash');
+    }
   });
 
   it('seeds the catalog without creating duplicates', async () => {
