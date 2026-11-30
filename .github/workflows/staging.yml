@@ -1,0 +1,73 @@
+name: Staging
+
+on:
+  # Runs after every release. This trigger always takes the workflow, the chart and
+  # the scripts from main; only the images come from the release.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  # Tests an already released version again, without releasing anything.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released version without "v", for example 0.1.0-rc.1
+        required: true
+        type: string
+
+# The packages are public and nothing is written back, so reading the code is all
+# the job needs.
+permissions:
+  contents: read
+
+# Every run has its own runner and cluster. Runs of one version just wait.
+concurrency:
+  group: staging-${{ github.event.workflow_run.head_branch || inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    name: Deploy to temporary staging
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kind, kubectl and Helm
+        run: |
+          bash .github/scripts/install-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # Both values come from outside, so they reach the script as variables and
+      # are never pasted into it. verify-release.sh checks the format.
+      - name: Verify the release
+        env:
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version="${REQUESTED:-${RELEASE_TAG#v}}"
+          bash .github/scripts/verify-release.sh "$version" "$RUNNER_TEMP/verified"
+          {
+            echo "### Staging for $version"
+            sed 's/^/- /' "$RUNNER_TEMP/verified/images.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy by digest to a new kind cluster
+        run: bash .github/scripts/staging-deploy.sh "$RUNNER_TEMP/verified"
+
+      # The cluster disappears with the runner, so this is the only record.
+      - name: Show cluster state
+        if: failure()
+        run: |
+          kubectl get pods --all-namespaces || true
+          kubectl -n watch-shop get events --sort-by=.lastTimestamp || true
+          kubectl -n watch-shop logs job/watch-shop-migrate --tail=100 || true
+          kubectl -n watch-shop logs deployment/watch-shop-api --tail=100 || true
+          kubectl -n traefik logs deployment/traefik --tail=100 || true
