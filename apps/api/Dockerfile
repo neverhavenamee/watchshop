@@ -16,6 +16,10 @@ FROM dependencies AS migrate
 ENV CHECKPOINT_DISABLE=1
 COPY prisma ./prisma
 COPY src ./src
+# Prisma is started directly, so npm and the other package managers bundled with
+# the Node image are only vulnerable code that never runs.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+  /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 USER 1000:1000
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 

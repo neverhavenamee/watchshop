@@ -1,0 +1,58 @@
+# Static analysis (SAST). A green job only means the analysis ran: it does not fail
+# when it finds a problem. Findings appear in the Security tab and in the "CodeQL"
+# result on a pull request. Require that result on main and dev to block merging.
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  # New queries find problems in code that has not changed.
+  schedule:
+    - cron: '41 2 * * 1' # Mondays, 02:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Needed to upload the results to code scanning.
+      security-events: write
+
+    strategy:
+      # One language failing must not hide the results of the other.
+      fail-fast: false
+      matrix:
+        # "actions" analyses the workflow files, which hold the keys to the pipeline.
+        language: [javascript-typescript, actions]
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          languages: ${{ matrix.language }}
+          # Neither language is compiled, so there is nothing to build.
+          build-mode: none
+          # More queries than the default, including lower precision security ones.
+          queries: security-extended
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          category: /language:${{ matrix.language }}
