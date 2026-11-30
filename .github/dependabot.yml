@@ -36,6 +36,52 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
+  # Base images in the Dockerfiles; the tag and the digest are updated together.
+  # Both apps build with the same Node image, so grouping keeps them in step.
+  - package-ecosystem: docker
+    directories: [/apps/api, /apps/web]
+    # Updates go through dev like any other change. Security updates still target main.
+    target-branch: dev
+    # Pull request and commit titles follow <type>(<scope>): <description>.
+    commit-message:
+      prefix: build
+      include: scope
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      # A new Node major is a planned change, made together with .nvmrc.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+      # nginx marks stable releases with an even minor number, such as 1.30. Odd
+      # ones are the development line, so moving to the next stable is manual.
+      - dependency-name: nginxinc/nginx-unprivileged
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  # The PostgreSQL image in docker-compose.yml. Change the service image in
+  # api-ci.yml in the same pull request: Dependabot does not update that one.
+  - package-ecosystem: docker-compose
+    directory: /
+    # Updates go through dev like any other change. Security updates still target main.
+    target-branch: dev
+    # Pull request and commit titles follow <type>(<scope>): <description>.
+    commit-message:
+      prefix: build
+      include: scope
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new PostgreSQL major cannot read the old data directory.
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
+
   # Updates the pinned action SHAs and the version comments next to them.
   - package-ecosystem: github-actions
     directory: /

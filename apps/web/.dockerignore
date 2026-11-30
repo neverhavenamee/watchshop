@@ -1,0 +1,12 @@
+# Allowlist: nothing is sent to the build unless it is named here, so a new local
+# file (such as a secret) cannot end up in an image by accident.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!src
+!nginx
+
+# Vite would build values from environment files into the public JavaScript.
+**/.env*
