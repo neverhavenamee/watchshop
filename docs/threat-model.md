@@ -60,7 +60,7 @@ Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ m�
 | P5 | PR từ fork lấy secret hoặc quyền ghi | Không dùng `pull_request_target`; không có secret tự khai báo. Quyền ghi package chỉ có ở job `Publish`, chạy khi push tag | Người push được tag là người chạy được job này (P10) |
 | P6 | Commit nhầm secret | `.gitignore`; Gitleaks quét toàn bộ lịch sử | CI phát hiện **sau khi** secret đã công khai. Cần bật Secret scanning và Push protection trên GitHub để chặn lúc push |
 | P7 | Image nền bị thay đổi | Dockerfile ghim theo digest; quét image | **PostgreSQL chỉ ghim theo tag** và không được quét |
-| P8 | Package hệ điều hành không tái lập được | Chữ ký của kho Alpine và nginx.org; phiên bản nginx được ghim | Khối vá tạm của image web phụ thuộc nội dung kho tại lúc build |
+| P8 | Package hệ điều hành không tái lập được | Chữ ký của kho Alpine và nginx.org; phiên bản nginx được ghim | Các bản vá tạm của image web, API và migration phụ thuộc nội dung kho tại lúc build |
 | P9 | Cổng luôn xanh vì không quét gì | Gitleaks, npm audit và Trivy fail khi không đọc được dữ liệu; có kiểm tra thử các trường hợp này | CodeQL và dependency review dựa vào hành vi mặc định của GitHub |
 | P10 | Phát hành mã chưa được review | Release từ chối tag không nằm trên `main`; job build không có quyền ghi | Người có quyền ghi vẫn có thể gắn tag vào commit đã sửa workflow. Cần ruleset cho tag `v*` và giữ ít người có quyền ghi |
 | P11 | Image trong registry bị thay | Ký và chứng thực theo digest; pipeline không ghi đè phiên bản đã có | Ai có quyền ghi package vẫn đổi được tag bằng tay. **Chữ ký chỉ có tác dụng khi bên triển khai xác minh nó**. [Staging](staging.md) xác minh và triển khai theo digest |

@@ -112,6 +112,14 @@ Lệnh phải kết thúc thành công. Chưa kiểm tra chữ ký thì không m
 - Dependabot không theo dõi số phiên bản `nginx=1.30.8-r1`. Nếu Trivy báo lỗ hổng nginx mới, phải sửa tay.
 - `apk upgrade` lấy phiên bản mới nhất tại lúc build, nên hai lần build ở hai thời điểm có thể khác nhau.
 
+## Bản vá tạm trong image API và migration
+
+[Dockerfile của API](../apps/api/Dockerfile) cũng chạy `apk upgrade` ở giai đoạn `base`, vì lúc thêm chưa có image Node nào chứa OpenSSL đã vá CVE-2026-124709.
+
+- Khác với image web, build **không tự báo** khi nào bỏ được dòng này. Khi Dependabot nâng image Node, thử bỏ nó trong PR đó. Gate quét image vẫn xanh thì xóa dòng và mục này.
+- Như image web, hai lần build ở hai thời điểm có thể khác nhau.
+- CI hiện build image không dùng cache từ lần chạy trước. Nếu thêm cache, lớp `apk upgrade` cũ có thể được dùng lại và giữ nguyên package chưa vá.
+
 ## Chưa dùng
 
 **Snyk** cần tài khoản và token, nên chưa được thêm vào.
