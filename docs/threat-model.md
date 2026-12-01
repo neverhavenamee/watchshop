@@ -1,6 +1,6 @@
 # Threat model
 
-Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose hoặc Kubernetes local, build, phát hành và thử image trên [staging tạm](staging.md) bằng GitHub Actions**, cùng [hạ tầng AWS](aws.md) mới ở dạng code, **chưa được tạo** và chưa chạy ứng dụng. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
+Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose hoặc Kubernetes local, build, phát hành và thử image trên [staging tạm](staging.md) bằng GitHub Actions**, cùng [hạ tầng AWS](aws.md) và [pipeline triển khai lên đó](deploy-eks.md) mới ở dạng code, **chưa được tạo hay chạy thật**. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
 
 ## Cần bảo vệ
 
@@ -44,7 +44,7 @@ Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ m�
 | A10 | SQL injection | Prisma dùng tham số; ký tự đại diện trong tìm kiếm được escape | Query viết tay thêm sau này phải được review |
 | A11 | Quá tải API | Giới hạn kích thước request; phân trang có trần | Không có giới hạn tần suất chung |
 | A12 | Lộ thông tin qua lỗi và log | Lỗi 500 trả thông báo chung; log che `Authorization` và cookie; không log body lỗi | Log có địa chỉ IP và query string; chưa có nơi lưu log lâu dài làm bằng chứng |
-| A13 | Nghe lén trên mạng | | **Chưa có HTTPS.** Kết nối đến database cũng không dùng TLS |
+| A13 | Nghe lén trên mạng | Cấu hình EKS: HTTPS ở load balancer, TLS 1.2 trở lên, HSTS; API và migration xác minh chứng chỉ database | **Compose và Kubernetes local không có TLS.** Trên EKS, đoạn từ load balancer đến pod là HTTP trong VPC |
 | A14 | Chiếm API rồi phá database | Container không phải root, filesystem chỉ đọc, không có capability | **API và migration dùng chung tài khoản database chủ sở hữu** (trong image PostgreSQL là superuser). Cần tách một tài khoản chỉ đọc ghi dữ liệu cho API |
 | A15 | Đọc secret từ cấu hình | Không có giá trị mặc định; `.env` bị git và Docker build bỏ qua | Secret truyền bằng biến môi trường, ai điều khiển được Docker đều đọc được |
 | A16 | Dữ liệu vào làm API lỗi | Zod kiểm tra kiểu và độ dài; lỗi 500 không lộ chi tiết | **Byte `0x00` trong chuỗi gây lỗi 500**: đã thấy ở `search`, `brand` (ZAP tìm ra) và `firstName` khi đăng ký. Chưa rà hết các trường chữ |
@@ -65,7 +65,7 @@ Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ m�
 | P10 | Phát hành mã chưa được review | Release từ chối tag không nằm trên `main`; job build không có quyền ghi | Người có quyền ghi vẫn có thể gắn tag vào commit đã sửa workflow. Cần ruleset cho tag `v*` và giữ ít người có quyền ghi |
 | P11 | Image trong registry bị thay | Ký và chứng thực theo digest; pipeline không ghi đè phiên bản đã có | Ai có quyền ghi package vẫn đổi được tag bằng tay. **Chữ ký chỉ có tác dụng khi bên triển khai xác minh nó**. [Staging](staging.md) xác minh và triển khai theo digest |
 | P12 | Lỗi chỉ lộ khi ứng dụng chạy | Staging chạy smoke test và ZAP sau mỗi lần phát hành | Chạy **sau** khi image đã công khai; không tự thu hồi bản lỗi. ZAP chỉ phủ một phần: [giới hạn](staging.md#một-lượt-quét-xanh-không-có-nghĩa-là-an-toàn) |
-| P13 | Quét tấn công nhầm hệ thống | Địa chỉ đích của ZAP ghi cứng là cluster staging | Người sửa được script thì đổi được đích |
+| P13 | Quét tấn công nhầm hệ thống | Quét tấn công chỉ chạy ở staging, đích ghi cứng. Trên production chỉ quét thụ động, vào load balancer mà cluster báo về, không theo DNS | Người sửa được script thì đổi được đích |
 
 ## Mối đe dọa trên Kubernetes local
 
@@ -97,12 +97,15 @@ Cách chạy: [kubernetes-local.md](kubernetes-local.md). Các mối đe dọa v
 | C8 | Lộ secret qua Terraform state | Mật khẩu database do RDS giữ; khóa JWT ghi write-only; state mã hóa, có phiên bản, bắt buộc TLS | State vẫn mô tả toàn bộ hạ tầng; ai đọc được bucket đều xem được |
 | C9 | Mất tiền ngoài dự kiến | Cảnh báo ngân sách; từ chối tài khoản khác; không dùng hỗ trợ mở rộng; giới hạn số node | **Không có gì tự tắt tài nguyên.** Quên `destroy` là rủi ro lớn nhất |
 | C10 | Mất dữ liệu | Backup tự động 1 ngày | `destroy` xóa database vĩnh viễn; một zone |
+| C11 | Triển khai bản chưa phát hành hợp lệ | Chỉ chạy trên tag nằm trên `main`; xác minh chữ ký trước khi đăng nhập AWS; chạy theo digest | **Không tự kiểm tra Staging đã xanh**; cluster không chặn image chưa ký |
+| C12 | Giả mạo database | CA của RDS đi kèm repository; hai chuỗi kết nối đều kiểm tra chứng chỉ và hostname, CI kiểm tra tham số | CA chỉ có cho `ap-southeast-1`, cập nhật bằng tay |
+| C13 | Lộ thông tin qua log của GitHub Actions | Không in Secret hay log của API khi triển khai | Log migration và sự kiện của namespace được in khi lỗi; báo cáo ZAP tải về được |
 
 ## Ưu tiên xử lý
 
 1. Bật branch protection hoặc ruleset có check bắt buộc cho `main` và `dev` (P1).
 2. Tách tài khoản database cho API (A14).
-3. HTTPS trước khi dùng dữ liệu thật (A13).
+3. Kiểm chứng HTTPS và TLS đến database trên AWS trước khi dùng dữ liệu thật (A13).
 4. Từ chối cập nhật tồn kho đã cũ (A7).
 5. Giới hạn đặt hàng và cho phép đơn chưa xử lý tự hết hạn (A8).
 
