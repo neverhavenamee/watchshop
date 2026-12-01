@@ -1,0 +1,15 @@
+# Local cluster: kind create cluster --config deploy/kind/cluster.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: watchshop
+nodes:
+  - role: control-plane
+    # Kubernetes 1.35, from the images listed for kind 0.33.0. kubectl should be at
+    # most one minor version away.
+    image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+    extraPortMappings:
+      # The ingress controller's node port, reachable only from this machine.
+      - containerPort: 30080
+        hostPort: 8088
+        listenAddress: '127.0.0.1'
+        protocol: TCP

@@ -5,6 +5,7 @@
 #   bash .github/scripts/trivy.sh repo  <repository directory> <output directory>
 #   bash .github/scripts/trivy.sh image <image.tar>            <output directory>
 #   bash .github/scripts/trivy.sh sbom  <image.tar>            <output directory>
+#   bash .github/scripts/trivy.sh k8s   <manifest directory>   <output directory>
 #
 # <output directory>/trivy.sarif lists every HIGH and CRITICAL finding. The script
 # fails only for those that can be fixed: a vulnerability with a patched version,
@@ -61,6 +62,13 @@ case "$mode" in
     ;;
   sbom)
     mounts+=(--volume "$target:/image.tar:ro")
+    ;;
+  k8s)
+    mounts+=(--volume "$target:/repo:ro")
+    scan=(fs --scanners misconfig /repo)
+    # Every manifest in the directory has to appear in the report.
+    expected=()
+    for file in "$target"/*.yaml; do expected+=("$(basename "$file")"); done
     ;;
   *)
     echo "Unknown mode: $mode" >&2

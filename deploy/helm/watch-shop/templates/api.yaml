@@ -1,0 +1,103 @@
+{{- $context := dict "root" . "component" "api" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-api
+  labels:
+    {{- include "watch-shop.labels" $context | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  # A new pod must be ready before an old one is stopped. When the new version
+  # never becomes ready, the old one keeps serving.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "watch-shop.selectorLabels" $context | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "watch-shop.labels" $context | nindent 8 }}
+    spec:
+      # Otherwise Kubernetes adds variables for every Service, with names that can
+      # collide with the application's own settings.
+      enableServiceLinks: false
+      {{- include "watch-shop.podSecurity" (dict "user" 1000) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: api
+          image: {{ include "watch-shop.image" (dict "root" . "image" .Values.api.image) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- include "watch-shop.containerSecurity" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: 3000
+          # While the process starts, so a slow start is not mistaken for a hang.
+          startupProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          # Restarts a process that stopped answering. It must not depend on the
+          # database: restarting the API cannot repair that.
+          livenessProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          # Takes the pod out of the Service while it cannot reach the database,
+          # and keeps a rollout from continuing.
+          readinessProbe:
+            httpGet:
+              path: /api/health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          # Gives the cluster time to stop sending requests before the process is
+          # asked to exit.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          env:
+            - name: PORT
+              value: '3000'
+            - name: JWT_TTL_SECONDS
+              value: {{ .Values.api.config.jwtTtlSeconds | quote }}
+            - name: AUTH_RATE_LIMIT
+              value: {{ .Values.api.config.authRateLimit | quote }}
+            - name: TRUST_PROXY
+              value: {{ .Values.api.config.trustProxy | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.api.config.logLevel | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "existingSecret is required" .Values.existingSecret }}
+                  key: DATABASE_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: JWT_SECRET
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-api
+  labels:
+    {{- include "watch-shop.labels" $context | nindent 4 }}
+spec:
+  selector:
+    {{- include "watch-shop.selectorLabels" $context | nindent 4 }}
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: watch-shop
+  labels:
+    # The cluster itself rejects pods that run as root, can gain privileges or keep
+    # capabilities, whoever creates them.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.35

@@ -1,0 +1,8 @@
+apiVersion: v2
+name: watch-shop
+description: Watch shop API and web front end
+type: application
+# Version of the chart itself.
+version: 0.1.0
+# Version of the images deployed when no tag or digest is given.
+appVersion: '0.1.0-rc.1'
