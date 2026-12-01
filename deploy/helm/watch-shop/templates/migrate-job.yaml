@@ -36,14 +36,24 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.database.caConfigMap }}
+            - name: database-ca
+              mountPath: /etc/database-ca
+              readOnly: true
+            {{- end }}
           env:
             # Only what it needs: the migration job never sees the signing key.
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ required "existingSecret is required" .Values.existingSecret }}
-                  key: DATABASE_URL
+                  key: {{ .Values.migrate.databaseUrlKey }}
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- with .Values.database.caConfigMap }}
+        - name: database-ca
+          configMap:
+            name: {{ . }}
+        {{- end }}

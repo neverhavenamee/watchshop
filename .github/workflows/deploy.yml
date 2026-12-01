@@ -1,0 +1,167 @@
+name: Deploy to EKS
+
+# Started by hand, on the tag of the release to deploy: in "Run workflow", choose
+# the tag under "Use workflow from". The workflow, the chart and the settings then
+# come from the same commit as the images. It needs the infrastructure of
+# infra/terraform, which only exists while someone is paying for it, so nothing
+# starts this automatically. See docs/deploy-eks.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time. A running one is never cancelled halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The reviewer and the rule "only v* tags" are set on this environment on
+    # GitHub. The AWS role trusts only jobs that use it.
+    environment:
+      name: production
+      url: https://${{ vars.APP_HOSTNAME }}
+    permissions:
+      contents: read
+      # To get the token that AWS exchanges for temporary credentials.
+      id-token: write
+    outputs:
+      hostname: ${{ vars.APP_HOSTNAME }}
+      region: ${{ vars.AWS_REGION }}
+      address: ${{ steps.deploy.outputs.address }}
+
+    # Variables of the environment. None of them is a secret.
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      APP_HOSTNAME: ${{ vars.APP_HOSTNAME }}
+      ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
+
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a version tag on main
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::Run this workflow on a release tag, not on $GITHUB_REF_NAME"
+            exit 1
+          fi
+          bash .github/scripts/check-release-tag.sh "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
+
+      - name: Check the settings
+        run: bash .github/scripts/check-deploy-settings.sh
+
+      - name: Install kubectl and Helm
+        run: |
+          bash .github/scripts/install-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # Before any AWS credential exists: only images signed by release.yml for
+      # this tag get further.
+      - name: Verify the release
+        run: bash .github/scripts/verify-release.sh "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/verified"
+
+      # No access key is stored anywhere. The credentials last at most an hour.
+      - name: Sign in to AWS
+        id: aws
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          role-duration-seconds: 3600
+
+      # The role accepts one exact subject. When AWS refuses, this shows the one
+      # GitHub really sends. Only that field is printed, never the token.
+      - name: Show the subject of the GitHub token
+        if: failure() && steps.aws.outcome == 'failure'
+        run: |
+          curl --fail --silent --show-error \
+            --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+            node -e '
+              const { value } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const claims = JSON.parse(Buffer.from(value.split(".")[1], "base64url"));
+              console.log("sub: " + claims.sub);'
+
+      # Copies by digest. Nothing is built.
+      - name: Promote the images to ECR
+        id: promote
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          bash .github/scripts/promote-to-ecr.sh "$RUNNER_TEMP/verified" \
+            "${GITHUB_REF_NAME#v}" "$registry" "$RUNNER_TEMP/promoted"
+          {
+            echo "### Images of $GITHUB_REF_NAME in ECR"
+            sed 's/^/- /' "$RUNNER_TEMP/promoted/images.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Point kubectl at the cluster
+        run: >-
+          aws eks update-kubeconfig --region "$AWS_REGION" --name watch-shop-prod
+          --alias watch-shop-prod
+
+      # Rolls back by itself when the new version does not start or fails the check.
+      - name: Deploy, check, and roll back on failure
+        id: deploy
+        run: bash .github/scripts/deploy-eks.sh "$RUNNER_TEMP/promoted"
+
+      # The logs of this public repository can be read by anyone, so the API's log,
+      # which holds visitors' addresses, is not printed here.
+      - name: Show cluster state
+        if: failure() && steps.promote.outcome == 'success'
+        run: |
+          kubectl -n watch-shop get pods,jobs,ingress || true
+          kubectl -n watch-shop get events --sort-by=.lastTimestamp || true
+          kubectl -n watch-shop logs job/watch-shop-migrate --tail=100 || true
+
+  # A separate job without any credential: it needs no AWS access, so it does not
+  # use the environment. A finding does not undo the deployment; it fails the run,
+  # and someone has to decide whether to roll back.
+  zap:
+    name: ZAP baseline of production
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runs the gate. Nothing is installed from npm.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # The values come from the deployment, and reach the script as variables.
+      - name: Passive scan of the deployed shop
+        id: scan
+        env:
+          APP_HOSTNAME: ${{ needs.deploy.outputs.hostname }}
+          AWS_REGION: ${{ needs.deploy.outputs.region }}
+          LB_ADDRESS: ${{ needs.deploy.outputs.address }}
+        run: >-
+          bash .github/scripts/zap-production.sh "$APP_HOSTNAME" "$LB_ADDRESS"
+          "$AWS_REGION" "$RUNNER_TEMP/zap"
+
+      - name: Keep the ZAP report
+        if: always() && steps.scan.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-production
+          path: ${{ runner.temp }}/zap/
+          if-no-files-found: ignore
+          retention-days: 14

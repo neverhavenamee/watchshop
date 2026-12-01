@@ -11,6 +11,12 @@ variable "aws_account_id" {
 variable "region" {
   type    = string
   default = "ap-southeast-1"
+
+  # The certificates that prove the database is genuine differ per region.
+  validation {
+    condition     = fileexists("${path.module}/certs/rds-${var.region}.crt")
+    error_message = "First save https://truststore.pki.rds.amazonaws.com/<region>/<region>-bundle.pem as certs/rds-<region>.crt."
+  }
 }
 
 variable "cluster_name" {

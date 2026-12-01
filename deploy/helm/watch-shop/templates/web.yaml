@@ -72,6 +72,10 @@ metadata:
   name: {{ include "watch-shop.fullname" . }}-web
   labels:
     {{- include "watch-shop.labels" $context | nindent 4 }}
+  {{- with .Values.web.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   selector:
     {{- include "watch-shop.selectorLabels" $context | nindent 4 }}

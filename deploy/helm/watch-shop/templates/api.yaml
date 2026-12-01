@@ -66,6 +66,12 @@ spec:
                 seconds: 5
           resources:
             {{- toYaml .Values.api.resources | nindent 12 }}
+          {{- with .Values.database.caConfigMap }}
+          volumeMounts:
+            - name: database-ca
+              mountPath: /etc/database-ca
+              readOnly: true
+          {{- end }}
           env:
             - name: PORT
               value: '3000'
@@ -87,6 +93,12 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret }}
                   key: JWT_SECRET
+      {{- with .Values.database.caConfigMap }}
+      volumes:
+        - name: database-ca
+          configMap:
+            name: {{ . }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -94,6 +106,10 @@ metadata:
   name: {{ include "watch-shop.fullname" . }}-api
   labels:
     {{- include "watch-shop.labels" $context | nindent 4 }}
+  {{- with .Values.api.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   selector:
     {{- include "watch-shop.selectorLabels" $context | nindent 4 }}

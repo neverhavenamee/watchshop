@@ -2,7 +2,7 @@
 
 > **Từ đây có tốn tiền thật.** Chạy liên tục, môi trường này tốn khoảng **254 USD một tháng**. Hãy tạo khi bắt đầu học và `destroy` khi xong buổi. Đọc cả [Xóa môi trường](#xóa-môi-trường) **trước** khi tạo.
 
-Hạ tầng được viết bằng Terraform trong [infra/terraform](../infra/terraform). Phần này mới tạo **hạ tầng**; triển khai ứng dụng lên đó là bước sau.
+Hạ tầng được viết bằng Terraform trong [infra/terraform](../infra/terraform). Tài liệu này nói về **hạ tầng**; đưa ứng dụng lên đó: [deploy-eks.md](deploy-eks.md).
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ flowchart LR
 |---|---|---|
 | [bootstrap](../infra/terraform/bootstrap) | S3 chứa state (mã hóa bằng khóa riêng, giữ phiên bản, chặn truy cập công khai) và **cảnh báo ngân sách**. Làm một lần cho mỗi tài khoản | File trên máy bạn |
 | [envs/prod](../infra/terraform/envs/prod) | VPC, ECR, EKS, RDS, secret, role cho GitHub và cho hai controller | S3 |
-| [envs/prod-addons](../infra/terraform/envs/prod-addons) | Namespace `watch-shop`, AWS Load Balancer Controller, External Secrets | S3 |
+| [envs/prod-addons](../infra/terraform/envs/prod-addons) | Namespace `watch-shop`, AWS Load Balancer Controller, External Secrets, Secret và CA database của ứng dụng | S3 |
 
 Thư mục thứ ba tách riêng vì nó cần một cluster **đã tồn tại**. Tạo theo thứ tự trên, xóa theo thứ tự ngược lại.
 
@@ -206,14 +206,12 @@ Dependabot cập nhật provider và image Terraform. Các mục sau phải tự
 
 ## Chưa kiểm chứng
 
-Cấu hình này **chưa được `plan` hay `apply` trên AWS**. Đã kiểm tra: `fmt`, `validate`, quét Trivy, `terraform test` với provider giả lập (không commit), và render hai chart để xem quyền chúng xin. Lần `apply` đầu có thể lộ lỗi mà các bước đó không thấy.
+Cấu hình này **chưa được `plan` hay `apply` trên AWS**. Đã kiểm tra: `fmt`, `validate`, quét Trivy, `terraform test` với provider giả lập (không commit), và render hai chart để xem quyền chúng xin. Phần secret của ứng dụng trong `prod-addons` được thêm sau: mới qua `validate` và thử trên kind với provider giả. Lần `apply` đầu có thể lộ lỗi mà các bước đó không thấy.
 
-## Việc còn lại trước khi triển khai ứng dụng
+## Giới hạn khi chạy ứng dụng
 
-- RDS bắt buộc TLS: chuỗi kết nối cần cấu hình TLS và chứng chỉ CA của RDS.
-- Ứng dụng phải nhận được mật khẩu mới sau khi RDS tự đổi: đồng bộ lại Secret **và** khởi động lại pod.
-- NetworkPolicy của chart phải cho API tới dải địa chỉ của subnet database (output `database_subnet_cidrs`).
-- Chưa tạo `SecretStore` và `ExternalSecret`; role deploy hiện chưa được cấp quyền cho các loại tài nguyên đó.
-- API của GitHub xác nhận phần đầu của `sub` OIDC cho repository này là `repo:neverhavenamee@89091479/watchshop@1478007659`. Phần `:environment:production` phía sau vẫn là suy ra từ định dạng GitHub công bố. Lần triển khai đầu phải xác nhận; nếu bị từ chối, so với `sub` thật trong token (không in cả token).
-- ECR đặt tag bất biến: cần kiểm tra việc chép chữ ký cosign sang ECR.
+Cách triển khai: [deploy-eks.md](deploy-eks.md). Còn lại:
+
+- Sau khi RDS tự đổi mật khẩu, phải [khởi động lại API bằng tay](deploy-eks.md#rds-đổi-mật-khẩu).
 - API và migration vẫn dùng chung tài khoản database chủ sở hữu.
+- API của GitHub xác nhận phần đầu của `sub` OIDC cho repository này là `repo:neverhavenamee@89091479/watchshop@1478007659`. Phần `:environment:production` phía sau vẫn là suy ra từ định dạng GitHub công bố. Lần triển khai đầu phải xác nhận.

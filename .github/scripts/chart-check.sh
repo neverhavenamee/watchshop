@@ -36,9 +36,52 @@ helm template watch-shop /repo/deploy/helm/watch-shop --namespace watch-shop \
   --set ingress.host=shop.example.com \
   --set "api.image.digest=sha256:$(printf '0%.0s' {1..64})" \
   >"$rendered/chart-options.yaml"
+# As deployed to EKS. The deployment adds the images and the certificate.
+helm template watch-shop /repo/deploy/helm/watch-shop --namespace watch-shop \
+  --values /repo/deploy/eks/values.yaml --set ingress.host=shop.example.com \
+  >"$rendered/chart-eks.yaml"
 for file in namespace postgres seed-job; do
   cp "$repo/deploy/kind/$file.yaml" "$rendered/kind-$file.yaml"
 done
+
+# The NetworkPolicies for EKS name subnets of the network that Terraform builds.
+# When they drift apart, nothing reaches the API, or the API not the database.
+network="$(sed -n '/^variable "vpc_cidr"/,/^}/s/^ *default *= *"\([0-9]*\.[0-9]*\)\.0\.0\/16"$/\1/p' \
+  "$repo/infra/terraform/envs/prod/variables.tf")"
+if [ -z "$network" ]; then
+  echo "::error::Could not read the default of vpc_cidr"
+  exit 1
+fi
+expected="$(printf '%s\n' "$network".{0,1,48,49}.0/24 | sort)"
+named="$(sed -nE 's/^ +cidr: (.+)$/\1/p' "$repo/deploy/eks/values.yaml" | sort)"
+if [ "$named" != "$expected" ]; then
+  echo "::error::deploy/eks/values.yaml must name the public and database subnets of $network.0.0/16"
+  exit 1
+fi
+
+# The chart that Terraform installs for the application's secrets. Its objects are
+# External Secrets' own types, which kubeconform has no schema for.
+secrets_chart=/repo/infra/terraform/envs/prod-addons/charts/app-secrets
+secrets_values=(--set region=ap-southeast-1 --set database.host=db.example.internal
+  --set database.name=watchshop --set database.secretArn=example-secret
+  --set database.ca=example-certificate --set jwtSecretName=example-jwt)
+helm lint --strict "$secrets_chart" "${secrets_values[@]}"
+secrets="$(helm template app-secrets "$secrets_chart" --namespace watch-shop "${secrets_values[@]}")"
+
+# Each tool must get the string that makes it check the database's certificate.
+# The migration tool accepts the API's string and then checks nothing.
+require_ending() {
+  if ! grep -A1 -E "^ +$1: >-$" <<<"$secrets" | grep -qE -- "\?$2\$"; then
+    echo "::error::The connection string $1 does not end in ?$2"
+    exit 1
+  fi
+}
+require_ending DATABASE_URL 'sslmode=verify-full&sslrootcert=/etc/database-ca/ca\.pem'
+require_ending MIGRATE_DATABASE_URL 'sslmode=require&sslaccept=strict&sslcert=/etc/database-ca/ca\.pem'
+if ! grep -qE '^ +key: MIGRATE_DATABASE_URL$' "$rendered/chart-eks.yaml"; then
+  echo "::error::On EKS the migration job must use MIGRATE_DATABASE_URL"
+  exit 1
+fi
 
 # Trivy 0.76 passes every check for an object named only by generateName, so such
 # an object would not really be scanned.
