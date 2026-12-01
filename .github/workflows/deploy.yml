@@ -90,6 +90,7 @@ jobs:
 
       # Copies by digest. Nothing is built.
       - name: Promote the images to ECR
+        id: promote
         run: |
           account="$(aws sts get-caller-identity --query Account --output text)"
           registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
@@ -100,3 +101,22 @@ jobs:
             echo "### Images of $GITHUB_REF_NAME in ECR"
             sed 's/^/- /' "$RUNNER_TEMP/promoted/images.txt"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Point kubectl at the cluster
+        run: >-
+          aws eks update-kubeconfig --region "$AWS_REGION" --name watch-shop-prod
+          --alias watch-shop-prod
+
+      # Rolls back by itself when the new version does not start or fails the check.
+      - name: Deploy, check, and roll back on failure
+        id: deploy
+        run: bash .github/scripts/deploy-eks.sh "$RUNNER_TEMP/promoted"
+
+      # The logs of this public repository can be read by anyone, so the API's log,
+      # which holds visitors' addresses, is not printed here.
+      - name: Show cluster state
+        if: failure() && steps.promote.outcome == 'success'
+        run: |
+          kubectl -n watch-shop get pods,jobs,ingress || true
+          kubectl -n watch-shop get events --sort-by=.lastTimestamp || true
+          kubectl -n watch-shop logs job/watch-shop-migrate --tail=100 || true
