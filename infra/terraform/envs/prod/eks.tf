@@ -144,9 +144,15 @@ resource "aws_launch_template" "node" {
     }
   }
 
-  # A busy t3 instance is slowed down instead of being billed for extra CPU.
-  credit_specification {
-    cpu_credits = "standard"
+  # A busy burstable instance (t3 and the other t families) is slowed down instead
+  # of being billed for extra CPU. Other types have no CPU credits, and EC2 does
+  # not accept the setting for them.
+  dynamic "credit_specification" {
+    for_each = can(regex("^t[0-9]", var.node_instance_type)) ? ["standard"] : []
+
+    content {
+      cpu_credits = credit_specification.value
+    }
   }
 
   tag_specifications {

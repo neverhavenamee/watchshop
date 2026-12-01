@@ -3,6 +3,11 @@
 FROM node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS base
 WORKDIR /app
 
+# TEMPORARY: security fixes of Alpine packages that no published base image contains
+# yet. Both images that are published start from this stage. Remove the line once the
+# pinned image scans clean without it.
+RUN apk upgrade --no-cache
+
 # All dependencies, including the Prisma CLI that generates the database client.
 FROM base AS dependencies
 # Copying these first keeps the install cached while only source files change.
