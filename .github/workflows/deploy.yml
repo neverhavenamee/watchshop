@@ -30,6 +30,10 @@ jobs:
       contents: read
       # To get the token that AWS exchanges for temporary credentials.
       id-token: write
+    outputs:
+      hostname: ${{ vars.APP_HOSTNAME }}
+      region: ${{ vars.AWS_REGION }}
+      address: ${{ steps.deploy.outputs.address }}
 
     # Variables of the environment. None of them is a secret.
     env:
@@ -120,3 +124,44 @@ jobs:
           kubectl -n watch-shop get pods,jobs,ingress || true
           kubectl -n watch-shop get events --sort-by=.lastTimestamp || true
           kubectl -n watch-shop logs job/watch-shop-migrate --tail=100 || true
+
+  # A separate job without any credential: it needs no AWS access, so it does not
+  # use the environment. A finding does not undo the deployment; it fails the run,
+  # and someone has to decide whether to roll back.
+  zap:
+    name: ZAP baseline of production
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runs the gate. Nothing is installed from npm.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # The values come from the deployment, and reach the script as variables.
+      - name: Passive scan of the deployed shop
+        id: scan
+        env:
+          APP_HOSTNAME: ${{ needs.deploy.outputs.hostname }}
+          AWS_REGION: ${{ needs.deploy.outputs.region }}
+          LB_ADDRESS: ${{ needs.deploy.outputs.address }}
+        run: >-
+          bash .github/scripts/zap-production.sh "$APP_HOSTNAME" "$LB_ADDRESS"
+          "$AWS_REGION" "$RUNNER_TEMP/zap"
+
+      - name: Keep the ZAP report
+        if: always() && steps.scan.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-production
+          path: ${{ runner.temp }}/zap/
+          if-no-files-found: ignore
+          retention-days: 14
