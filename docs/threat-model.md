@@ -1,6 +1,6 @@
 # Threat model
 
-Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose, build và phát hành image trên GitHub Actions**. Kubernetes và AWS chưa có; cần cập nhật khi thêm chúng. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
+Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose hoặc Kubernetes local, build và phát hành image trên GitHub Actions**. AWS chưa có; cần cập nhật khi thêm. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
 
 ## Cần bảo vệ
 
@@ -63,6 +63,20 @@ Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ m�
 | P9 | Cổng luôn xanh vì không quét gì | Gitleaks, npm audit và Trivy fail khi không đọc được dữ liệu; có kiểm tra thử các trường hợp này | CodeQL và dependency review dựa vào hành vi mặc định của GitHub |
 | P10 | Phát hành mã chưa được review | Release từ chối tag không nằm trên `main`; job build không có quyền ghi | Người có quyền ghi vẫn có thể gắn tag vào commit đã sửa workflow. Cần ruleset cho tag `v*` và giữ ít người có quyền ghi |
 | P11 | Image trong registry bị thay | Ký và chứng thực theo digest; pipeline không ghi đè phiên bản đã có | Ai có quyền ghi package vẫn đổi được tag bằng tay. **Chữ ký chỉ có tác dụng khi bên triển khai xác minh nó** |
+
+## Mối đe dọa trên Kubernetes local
+
+Cách chạy: [kubernetes-local.md](kubernetes-local.md). Các mối đe dọa với ứng dụng ở trên vẫn áp dụng.
+
+| ID | Mối đe dọa | Đang có | Còn lại |
+|---|---|---|---|
+| K1 | Thoát khỏi container hoặc leo thang quyền | Non-root, filesystem chỉ đọc, không capability, seccomp; namespace bắt buộc mức `restricted` | Chính sách `restricted` đến từ nhãn của namespace; ai sửa được namespace thì tắt được |
+| K2 | Pod bị chiếm rồi tấn công tiếp | NetworkPolicy cho cả chiều vào và ra; API chỉ gọi được database và DNS; pod không có token Kubernetes | Phụ thuộc plugin mạng của cluster. Trên cluster mới phải thử lại việc chặn |
+| K3 | Đọc Secret | Secret sinh ngẫu nhiên, không nằm trong git; job migration chỉ nhận `DATABASE_URL` | Secret trong Kubernetes chỉ được mã hóa base64. Ai đọc được Secret của namespace hoặc điều khiển Docker trên máy đều lấy được |
+| K4 | Ingress controller bị chiếm | Traefik chạy non-root, filesystem chỉ đọc, tắt dashboard | **Quyền mặc định của chart cho Traefik đọc mọi Secret trong cluster.** Nên giới hạn vào các namespace cần dùng |
+| K5 | Chạy image không phải bản đã phát hành | Chart hỗ trợ triển khai theo digest | **Mặc định dùng tag và không xác minh chữ ký**; cluster không chặn image chưa ký |
+| K6 | Bản mới lỗi làm gián đoạn | Probe; `maxUnavailable: 0`; migration chạy trước; Helm tự rollback khi được yêu cầu | Rollback không hoàn tác migration |
+| K7 | Nghe lén hoặc mất dữ liệu | Cổng chỉ mở trên `127.0.0.1` | Không TLS; database một bản, không sao lưu |
 
 ## Ưu tiên xử lý
 

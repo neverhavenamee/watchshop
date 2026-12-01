@@ -1,0 +1,96 @@
+# No secret belongs in this file or in any other values file. The chart reads them
+# from a Secret that already exists in the namespace, with these keys:
+#   DATABASE_URL  PostgreSQL connection string
+#   JWT_SECRET    signing key of at least 32 characters
+existingSecret: watch-shop-secrets
+
+# An image is taken by digest when one is given, otherwise by tag. An empty tag
+# means the chart's appVersion. Deploy by digest when it matters what runs: a tag
+# can be moved to another image, a digest cannot.
+api:
+  replicas: 2
+  image:
+    repository: ghcr.io/neverhavenamee/watchshop/api
+    tag: ''
+    digest: ''
+  config:
+    jwtTtlSeconds: 3600
+    authRateLimit: 10
+    # The number of proxies in front of the API: the ingress controller.
+    trustProxy: 1
+    logLevel: info
+  # The scheduler reserves the requests. A container using more memory than its
+  # limit is restarted; one at its CPU limit is slowed down.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      # Password hashing needs CPU in short bursts.
+      cpu: '1'
+      memory: 384Mi
+
+web:
+  replicas: 2
+  image:
+    repository: ghcr.io/neverhavenamee/watchshop/web
+    tag: ''
+    digest: ''
+  resources:
+    requests:
+      cpu: 10m
+      memory: 24Mi
+    limits:
+      cpu: 250m
+      memory: 96Mi
+
+# Use the same version as the API: the migrations are the ones that version needs.
+migrate:
+  # Counts from the start of the job, including retries.
+  timeoutSeconds: 180
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: '1'
+      memory: 512Mi
+  image:
+    repository: ghcr.io/neverhavenamee/watchshop/migrate
+    tag: ''
+    digest: ''
+
+# The controller is not part of this chart; it has to be installed in the cluster.
+ingress:
+  enabled: true
+  className: traefik
+  # Empty accepts any host name.
+  host: ''
+  annotations: {}
+
+imagePullPolicy: IfNotPresent
+
+# The defaults match the local cluster. Each entry is a NetworkPolicy peer.
+networkPolicy:
+  enabled: true
+  # Where requests from outside come from: the ingress controller.
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: traefik
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: traefik
+  database:
+    port: 5432
+    to:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: postgres
+  dns:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns

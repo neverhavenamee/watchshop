@@ -1,0 +1,93 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $api := dict "root" . "component" "api" }}
+{{- $web := dict "root" . "component" "web" }}
+{{- $migrate := dict "root" . "component" "migrate" }}
+# Every policy names both directions, so whatever it does not list is blocked.
+# They only work when the cluster's network plugin enforces them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-api
+  labels:
+    {{- include "watch-shop.labels" $api | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "watch-shop.selectorLabels" $api | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- toYaml .Values.networkPolicy.ingressFrom | nindent 8 }}
+        - podSelector:
+            matchLabels:
+              {{- include "watch-shop.selectorLabels" $web | nindent 14 }}
+      ports:
+        - port: 3000
+  egress:
+    - to:
+        {{- toYaml .Values.networkPolicy.dns | nindent 8 }}
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        {{- toYaml .Values.networkPolicy.database.to | nindent 8 }}
+      ports:
+        - port: {{ .Values.networkPolicy.database.port }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-web
+  labels:
+    {{- include "watch-shop.labels" $web | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "watch-shop.selectorLabels" $web | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- toYaml .Values.networkPolicy.ingressFrom | nindent 8 }}
+      ports:
+        - port: 8080
+  egress:
+    - to:
+        {{- toYaml .Values.networkPolicy.dns | nindent 8 }}
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "watch-shop.selectorLabels" $api | nindent 14 }}
+      ports:
+        - port: 3000
+---
+# The migration job runs before the other objects exist, so its policy has to be a
+# hook created even earlier. Helm does not delete hooks on uninstall.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-migrate
+  labels:
+    {{- include "watch-shop.labels" $migrate | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: '-5'
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "watch-shop.selectorLabels" $migrate | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        {{- toYaml .Values.networkPolicy.dns | nindent 8 }}
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        {{- toYaml .Values.networkPolicy.database.to | nindent 8 }}
+      ports:
+        - port: {{ .Values.networkPolicy.database.port }}
+{{- end }}

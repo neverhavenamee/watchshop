@@ -1,0 +1,81 @@
+{{- $context := dict "root" . "component" "web" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-web
+  labels:
+    {{- include "watch-shop.labels" $context | nindent 4 }}
+spec:
+  replicas: {{ .Values.web.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "watch-shop.selectorLabels" $context | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "watch-shop.labels" $context | nindent 8 }}
+    spec:
+      # Required here: the image writes every variable starting with API_ into the
+      # nginx configuration, and Service variables would add more of them.
+      enableServiceLinks: false
+      {{- include "watch-shop.podSecurity" (dict "user" 101) | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ include "watch-shop.image" (dict "root" . "image" .Values.web.image) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- include "watch-shop.containerSecurity" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          env:
+            - name: API_UPSTREAM
+              value: http://{{ include "watch-shop.fullname" . }}-api:3000
+          # The only places nginx writes: temporary files and the configuration
+          # generated at startup.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: nginx-conf
+          emptyDir:
+            sizeLimit: 1Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "watch-shop.fullname" . }}-web
+  labels:
+    {{- include "watch-shop.labels" $context | nindent 4 }}
+spec:
+  selector:
+    {{- include "watch-shop.selectorLabels" $context | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
