@@ -14,6 +14,8 @@
 | CodeQL | SAST cho JavaScript và workflow | Xem bên dưới | [codeql.yml](../.github/workflows/codeql.yml) |
 | ZAP baseline và API | DAST trên staging tạm, **sau khi phát hành** | Có cảnh báo High, hoặc lượt quét không quét được | [zap-scan.sh](../.github/scripts/zap-scan.sh), xem [staging.md](staging.md) |
 
+Khi [triển khai lên EKS](deploy-eks.md), ZAP chạy thêm một lượt **baseline** (thụ động) với cùng cổng. Cổng này chạy sau khi đã triển khai và không tự rollback.
+
 ZAP không chạy trên Pull Request và không chặn được việc phát hành. Staging đỏ nghĩa là **không triển khai phiên bản đó**; sửa bằng Pull Request rồi phát hành phiên bản mới.
 
 Khi phát hành, từng image được quét lại bằng đúng cổng Trivy này trước khi push ([release.md](release.md)). Ngoại lệ đã hết hạn cũng làm release dừng lại.

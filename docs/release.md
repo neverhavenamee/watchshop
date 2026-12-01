@@ -110,7 +110,7 @@ Khi triển khai, dùng image theo digest (`...@sha256:...`) đã xác minh, kh�
 | Publish, trước khi push | Image đó chưa có | **Re-run failed jobs** trong vòng 1 ngày (file image chỉ được giữ 1 ngày) |
 | Publish, sau khi push | Có image, có thể thiếu chữ ký hoặc chứng thực | Chạy lại sẽ bị từ chối vì phiên bản đã tồn tại. Coi phiên bản này là hỏng và phát hành phiên bản PATCH mới |
 
-Một phiên bản chỉ dùng được khi workflow Release **xanh toàn bộ**. Sau đó workflow [Staging](staging.md) tự chạy trên phiên bản vừa phát hành; chỉ triển khai nó ở nơi khác khi Staging cũng xanh.
+Một phiên bản chỉ dùng được khi workflow Release **xanh toàn bộ**. Sau đó workflow [Staging](staging.md) tự chạy trên phiên bản vừa phát hành; chỉ triển khai nó ở nơi khác, ví dụ [lên EKS](deploy-eks.md), khi Staging cũng xanh.
 
 ## Giới hạn
 

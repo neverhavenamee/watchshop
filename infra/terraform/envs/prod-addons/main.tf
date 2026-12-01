@@ -9,6 +9,9 @@ resource "kubernetes_namespace_v1" "app" {
     labels = {
       "pod-security.kubernetes.io/enforce"         = "restricted"
       "pod-security.kubernetes.io/enforce-version" = "v${data.aws_eks_cluster.this.version}"
+      # A new pod counts as ready only once the load balancer can reach it, so a
+      # rollout does not stop old pods too early.
+      "elbv2.k8s.aws/pod-readiness-gate-inject" = "enabled"
     }
   }
 }

@@ -4,6 +4,13 @@
 #   JWT_SECRET    signing key of at least 32 characters
 existingSecret: watch-shop-secrets
 
+# For a database that only accepts TLS: the name of a ConfigMap whose key ca.pem
+# holds the certificates of the authority that signed the server's certificate. It
+# is mounted at /etc/database-ca for the API and the migration job. Empty mounts
+# nothing. The connection strings have to ask for the check themselves.
+database:
+  caConfigMap: ''
+
 # An image is taken by digest when one is given, otherwise by tag. An empty tag
 # means the chart's appVersion. Deploy by digest when it matters what runs: a tag
 # can be moved to another image, a digest cannot.
@@ -19,6 +26,8 @@ api:
     # The number of proxies in front of the API: the ingress controller.
     trustProxy: 1
     logLevel: info
+  service:
+    annotations: {}
   # The scheduler reserves the requests. A container using more memory than its
   # limit is restarted; one at its CPU limit is slowed down.
   resources:
@@ -36,6 +45,8 @@ web:
     repository: ghcr.io/neverhavenamee/watchshop/web
     tag: ''
     digest: ''
+  service:
+    annotations: {}
   resources:
     requests:
       cpu: 10m
@@ -46,6 +57,10 @@ web:
 
 # Use the same version as the API: the migrations are the ones that version needs.
 migrate:
+  # The key of existingSecret that holds the connection string. It is a setting
+  # because the migration tool and the API read TLS parameters differently: with
+  # the API's string the migration tool would encrypt without checking the server.
+  databaseUrlKey: DATABASE_URL
   # Counts from the start of the job, including retries.
   timeoutSeconds: 180
   resources:
