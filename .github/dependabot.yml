@@ -63,6 +63,28 @@ updates:
       - dependency-name: nginxinc/nginx-unprivileged
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
 
+  # Terraform providers and their checksums in the lock files. The chart versions in
+  # envs/prod-addons are not read, and are updated by hand.
+  - package-ecosystem: terraform
+    directories:
+      - /infra/terraform/bootstrap
+      - /infra/terraform/envs/prod
+      - /infra/terraform/envs/prod-addons
+    # Updates go through dev like any other change. Security updates still target main.
+    target-branch: dev
+    # Pull request and commit titles follow <type>(<scope>): <description>.
+    commit-message:
+      prefix: build
+      include: scope
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      terraform-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
   # Scanner images used by the security workflow.
   - package-ecosystem: docker
     directories: ['/.github/tools/*']

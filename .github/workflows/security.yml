@@ -49,7 +49,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Scan dependencies and Dockerfiles
+      - name: Scan dependencies, Dockerfiles and Terraform
         run: bash .github/scripts/trivy.sh repo "$PWD" "$RUNNER_TEMP/trivy-report"
 
       # Uploaded even when the gate fails. Pull requests from forks get a read-only
