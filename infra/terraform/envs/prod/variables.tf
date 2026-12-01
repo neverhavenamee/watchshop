@@ -32,8 +32,9 @@ variable "cluster_public_access_cidrs" {
 }
 
 variable "node_instance_type" {
-  type    = string
-  default = "t3.medium"
+  description = "x86_64 type of the nodes. An account on the AWS Free plan may only use some types; list them with: aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true"
+  type        = string
+  default     = "c7i-flex.large"
 }
 
 variable "node_count" {
