@@ -1,6 +1,6 @@
 # Threat model
 
-Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose hoặc Kubernetes local, build và phát hành image trên GitHub Actions**. AWS chưa có; cần cập nhật khi thêm. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
+Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose hoặc Kubernetes local, build, phát hành và thử image trên [staging tạm](staging.md) bằng GitHub Actions**. AWS chưa có; cần cập nhật khi thêm. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
 
 ## Cần bảo vệ
 
@@ -47,6 +47,7 @@ Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ m�
 | A13 | Nghe lén trên mạng | | **Chưa có HTTPS.** Kết nối đến database cũng không dùng TLS |
 | A14 | Chiếm API rồi phá database | Container không phải root, filesystem chỉ đọc, không có capability | **API và migration dùng chung tài khoản database chủ sở hữu** (trong image PostgreSQL là superuser). Cần tách một tài khoản chỉ đọc ghi dữ liệu cho API |
 | A15 | Đọc secret từ cấu hình | Không có giá trị mặc định; `.env` bị git và Docker build bỏ qua | Secret truyền bằng biến môi trường, ai điều khiển được Docker đều đọc được |
+| A16 | Dữ liệu vào làm API lỗi | Zod kiểm tra kiểu và độ dài; lỗi 500 không lộ chi tiết | **Byte `0x00` trong chuỗi gây lỗi 500**: đã thấy ở `search`, `brand` (ZAP tìm ra) và `firstName` khi đăng ký. Chưa rà hết các trường chữ |
 
 ## Mối đe dọa với pipeline
 
@@ -62,7 +63,9 @@ Mọi dữ liệu từ trình duyệt đều không đáng tin. Compose chỉ m�
 | P8 | Package hệ điều hành không tái lập được | Chữ ký của kho Alpine và nginx.org; phiên bản nginx được ghim | Khối vá tạm của image web phụ thuộc nội dung kho tại lúc build |
 | P9 | Cổng luôn xanh vì không quét gì | Gitleaks, npm audit và Trivy fail khi không đọc được dữ liệu; có kiểm tra thử các trường hợp này | CodeQL và dependency review dựa vào hành vi mặc định của GitHub |
 | P10 | Phát hành mã chưa được review | Release từ chối tag không nằm trên `main`; job build không có quyền ghi | Người có quyền ghi vẫn có thể gắn tag vào commit đã sửa workflow. Cần ruleset cho tag `v*` và giữ ít người có quyền ghi |
-| P11 | Image trong registry bị thay | Ký và chứng thực theo digest; pipeline không ghi đè phiên bản đã có | Ai có quyền ghi package vẫn đổi được tag bằng tay. **Chữ ký chỉ có tác dụng khi bên triển khai xác minh nó** |
+| P11 | Image trong registry bị thay | Ký và chứng thực theo digest; pipeline không ghi đè phiên bản đã có | Ai có quyền ghi package vẫn đổi được tag bằng tay. **Chữ ký chỉ có tác dụng khi bên triển khai xác minh nó**. [Staging](staging.md) xác minh và triển khai theo digest |
+| P12 | Lỗi chỉ lộ khi ứng dụng chạy | Staging chạy smoke test và ZAP sau mỗi lần phát hành | Chạy **sau** khi image đã công khai; không tự thu hồi bản lỗi. ZAP chỉ phủ một phần: [giới hạn](staging.md#một-lượt-quét-xanh-không-có-nghĩa-là-an-toàn) |
+| P13 | Quét tấn công nhầm hệ thống | Địa chỉ đích của ZAP ghi cứng là cluster staging | Người sửa được script thì đổi được đích |
 
 ## Mối đe dọa trên Kubernetes local
 

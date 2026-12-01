@@ -11,6 +11,9 @@
 | Trivy image scan (api, migrate, web) | Package trong image | Lỗ hổng HIGH/CRITICAL **đã có bản vá** | [trivy.sh](../.github/scripts/trivy.sh) |
 | Helm chart checks | Lint, schema và cấu hình của manifest đã render | Chart hoặc manifest không hợp lệ, dùng `generateName`, hoặc có lỗi cấu hình HIGH/CRITICAL | [chart-check.sh](../.github/scripts/chart-check.sh) |
 | CodeQL | SAST cho JavaScript và workflow | Xem bên dưới | [codeql.yml](../.github/workflows/codeql.yml) |
+| ZAP baseline và API | DAST trên staging tạm, **sau khi phát hành** | Có cảnh báo High, hoặc lượt quét không quét được | [zap-scan.sh](../.github/scripts/zap-scan.sh), xem [staging.md](staging.md) |
+
+ZAP không chạy trên Pull Request và không chặn được việc phát hành. Staging đỏ nghĩa là **không triển khai phiên bản đó**; sửa bằng Pull Request rồi phát hành phiên bản mới.
 
 Khi phát hành, từng image được quét lại bằng đúng cổng Trivy này trước khi push ([release.md](release.md)). Ngoại lệ đã hết hạn cũng làm release dừng lại.
 
@@ -65,11 +68,25 @@ vulnerabilities:
 
 **Gitleaks:** chỉ dùng cho báo nhầm hoặc dữ liệu giả trong test, **không bao giờ** cho secret thật. Thêm dòng `Fingerprint` trong log vào file `.gitleaksignore` ở thư mục gốc, kèm một dòng comment ghi lý do. Ngoại lệ này gắn với đúng một commit, file và dòng.
 
+**ZAP:** [zap-exceptions.json](../.github/zap-exceptions.json). `id` là mã cảnh báo in trong log, ví dụ `40018`; mã có hậu tố như `10055-4` chỉ áp dụng cho đúng biến thể đó.
+
+```json
+[
+  {
+    "id": "40018",
+    "reason": "Báo nhầm: đã kiểm tra tay, tham số không đi vào câu SQL",
+    "expires": "2027-01-15"
+  }
+]
+```
+
+Staging lấy file này từ `main`.
+
 **CodeQL:** đóng cảnh báo trong tab Security và chọn lý do. GitHub không đặt hạn, nên xem lại các cảnh báo đã đóng mỗi tháng.
 
 ## Cập nhật công cụ quét
 
-Action được ghim theo commit SHA, image được ghim theo digest. Dependabot đề xuất bản mới sau 7 ngày, gồm cả image Gitleaks, Trivy và cosign trong [.github/tools](../.github/tools). Image cosign chạy trong job có quyền ghi và chỉ được dùng khi phát hành, nên PR nâng nó **không được CI chạy thử**; hãy đọc release notes và phát hành một bản `-rc` sau khi merge. Khi nâng cosign, cập nhật cả digest trong lệnh bên dưới và trong [release.md](release.md).
+Action được ghim theo commit SHA, image được ghim theo digest. Dependabot đề xuất bản mới sau 7 ngày, gồm cả image Gitleaks, Trivy, cosign và ZAP trong [.github/tools](../.github/tools). PR nâng ZAP không được CI chạy thử; sau khi merge, hãy [chạy tay staging](staging.md#khi-nào-chạy). Image cosign chạy trong job có quyền ghi và chỉ được dùng khi phát hành, nên PR nâng nó **không được CI chạy thử**; hãy đọc release notes và phát hành một bản `-rc` sau khi merge. Khi nâng cosign, cập nhật cả digest trong lệnh bên dưới và trong [release.md](release.md).
 
 Công cụ quét chạy trong pipeline, nên bản thân nó cũng là mục tiêu tấn công. Tháng 3/2026, bản phát hành và GitHub Action của Trivy bị cài mã độc ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). Vì vậy dự án chạy thẳng image Trivy, không dùng `trivy-action`, và không cấp Docker socket cho nó.
 
