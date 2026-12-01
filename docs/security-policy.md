@@ -7,7 +7,8 @@
 | Secret scan | Gitleaks, toàn bộ lịch sử | Có bất kỳ secret nào | [gitleaks.sh](../.github/scripts/gitleaks.sh) |
 | Dependency review | SCA, chỉ phần PR thay đổi | PR thêm thư viện có lỗ hổng HIGH trở lên, kể cả thư viện dev | [security.yml](../.github/workflows/security.yml) |
 | npm audit (apps/api, apps/web) | SCA, toàn bộ lockfile | Có lỗ hổng HIGH hoặc CRITICAL, **dù có bản vá hay không** | [audit-gate.mjs](../.github/scripts/audit-gate.mjs) |
-| Trivy repository scan | SCA và cấu hình Dockerfile | Lỗ hổng HIGH/CRITICAL **đã có bản vá**, hoặc lỗi cấu hình HIGH/CRITICAL | [trivy.sh](../.github/scripts/trivy.sh) |
+| Trivy repository scan | SCA, cấu hình Dockerfile và Terraform | Lỗ hổng HIGH/CRITICAL **đã có bản vá**, hoặc lỗi cấu hình HIGH/CRITICAL | [trivy.sh](../.github/scripts/trivy.sh) |
+| Terraform checks | Format và tính hợp lệ của Terraform | Sai format, không hợp lệ, provider ngoài file lock, hoặc thư mục Terraform chưa được khai | [terraform-check.sh](../.github/scripts/terraform-check.sh) |
 | Trivy image scan (api, migrate, web) | Package trong image | Lỗ hổng HIGH/CRITICAL **đã có bản vá** | [trivy.sh](../.github/scripts/trivy.sh) |
 | Helm chart checks | Lint, schema và cấu hình của manifest đã render | Chart hoặc manifest không hợp lệ, dùng `generateName`, hoặc có lỗi cấu hình HIGH/CRITICAL | [chart-check.sh](../.github/scripts/chart-check.sh) |
 | CodeQL | SAST cho JavaScript và workflow | Xem bên dưới | [codeql.yml](../.github/workflows/codeql.yml) |
@@ -55,7 +56,7 @@ Mỗi ngoại lệ phải có **lý do** và **ngày hết hạn**, tối đa 30
 ]
 ```
 
-**Trivy:** file `.trivyignore.yaml` ở thư mục gốc. Script từ chối mục thiếu `statement` hoặc `expired_at`, và từ chối định dạng `.trivyignore` cũ.
+**Trivy:** file [.trivyignore.yaml](../.trivyignore.yaml) ở thư mục gốc. Hiện có hai ngoại lệ cho [endpoint công khai của EKS](aws.md#lựa-chọn-bảo-mật-và-đánh-đổi); mục `paths` giới hạn chúng vào đúng một file. Script từ chối mục thiếu `statement` hoặc `expired_at`, và từ chối định dạng `.trivyignore` cũ.
 
 ```yaml
 vulnerabilities:

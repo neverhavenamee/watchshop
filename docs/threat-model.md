@@ -1,6 +1,6 @@
 # Threat model
 
-Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose hoặc Kubernetes local, build, phát hành và thử image trên [staging tạm](staging.md) bằng GitHub Actions**. AWS chưa có; cần cập nhật khi thêm. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
+Tài liệu này mô tả hệ thống ở thời điểm **chạy bằng Docker Compose hoặc Kubernetes local, build, phát hành và thử image trên [staging tạm](staging.md) bằng GitHub Actions**, cùng [hạ tầng AWS](aws.md) mới ở dạng code, **chưa được tạo** và chưa chạy ứng dụng. Cách pipeline chặn lỗi: [security-policy.md](security-policy.md). Quy trình phát hành: [release.md](release.md).
 
 ## Cần bảo vệ
 
@@ -80,6 +80,23 @@ Cách chạy: [kubernetes-local.md](kubernetes-local.md). Các mối đe dọa v
 | K5 | Chạy image không phải bản đã phát hành | Chart hỗ trợ triển khai theo digest | **Mặc định dùng tag và không xác minh chữ ký**; cluster không chặn image chưa ký |
 | K6 | Bản mới lỗi làm gián đoạn | Probe; `maxUnavailable: 0`; migration chạy trước; Helm tự rollback khi được yêu cầu | Rollback không hoàn tác migration |
 | K7 | Nghe lén hoặc mất dữ liệu | Cổng chỉ mở trên `127.0.0.1` | Không TLS; database một bản, không sao lưu |
+
+## Mối đe dọa trên AWS
+
+Áp dụng cho cấu hình trong [infra/terraform](../infra/terraform); chi tiết: [aws.md](aws.md). Các mục dưới chưa được kiểm chứng trên tài khoản thật.
+
+| ID | Mối đe dọa | Đang có | Còn lại |
+|---|---|---|---|
+| C1 | Lộ access key | GitHub dùng OIDC; con người được hướng dẫn dùng thông tin đăng nhập ngắn hạn; không có key trong repository | Quản trị tài khoản (MFA, root) nằm ngoài Terraform |
+| C2 | Repository hoặc job khác nhận role deploy | `sub` và `aud` so khớp chính xác, gồm ID số của repository và environment `production` | **Reviewer và giới hạn tag của environment cấu hình trên GitHub.** Chưa có chúng, mọi job khai environment này đều nhận được role |
+| C3 | Tấn công API Kubernetes công khai | Chỉ xác thực bằng IAM và access entry; bật log audit | **Endpoint mở cho mọi địa chỉ IP**, một đánh đổi để deploy từ GitHub |
+| C4 | Role deploy bị lạm dụng | Chỉ push vào 3 repository ECR; trong cluster chỉ sửa namespace `watch-shop`; không đổi được nhãn bảo mật của namespace | Đọc được Secret của namespace đó, và đẩy được image mới lên ECR; cluster không xác minh chữ ký |
+| C5 | Pod bị chiếm lấy quyền AWS | IMDSv2 với hop limit 1; Pod Identity chỉ cho đúng service account; External Secrets đọc đúng 2 secret | Policy của load balancer controller (của dự án đó) rộng hơn mức dự án cần. Pod chạy trên mạng của node không bị hop limit chặn |
+| C6 | Controller đọc mọi Secret trong cluster | External Secrets bị giới hạn vào namespace ứng dụng, bỏ cert controller | Phải kiểm tra lại bằng `kubectl auth can-i` sau khi cài và sau mỗi lần nâng chart |
+| C7 | Truy cập database trái phép | Subnet không có đường ra internet; security group chỉ nhận từ cluster; mã hóa lúc lưu | Security group cho mọi pod trên node; giới hạn theo pod dựa vào NetworkPolicy |
+| C8 | Lộ secret qua Terraform state | Mật khẩu database do RDS giữ; khóa JWT ghi write-only; state mã hóa, có phiên bản, bắt buộc TLS | State vẫn mô tả toàn bộ hạ tầng; ai đọc được bucket đều xem được |
+| C9 | Mất tiền ngoài dự kiến | Cảnh báo ngân sách; từ chối tài khoản khác; không dùng hỗ trợ mở rộng; giới hạn số node | **Không có gì tự tắt tài nguyên.** Quên `destroy` là rủi ro lớn nhất |
+| C10 | Mất dữ liệu | Backup tự động 1 ngày | `destroy` xóa database vĩnh viễn; một zone |
 
 ## Ưu tiên xử lý
 

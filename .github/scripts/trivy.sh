@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Scans the repository (dependencies and Dockerfiles) or a saved image, or lists
-# what a saved image contains.
+# Scans the repository (dependencies, Dockerfiles and Terraform) or a saved image,
+# or lists what a saved image contains.
 #
 #   bash .github/scripts/trivy.sh repo  <repository directory> <output directory>
 #   bash .github/scripts/trivy.sh image <image.tar>            <output directory>
@@ -51,9 +51,12 @@ case "$mode" in
     # Development dependencies are included because they run in CI. The tool
     # Dockerfiles are never built, so their settings do not matter.
     scan=(fs --scanners "vuln,misconfig" --include-dev-deps
-      --skip-dirs "**/node_modules" --skip-dirs ".github/tools" /repo)
+      --skip-dirs "**/node_modules" --skip-dirs "**/.terraform"
+      --skip-dirs ".github/tools" /repo)
     expected=(apps/api/package-lock.json apps/web/package-lock.json
-      apps/api/Dockerfile apps/web/Dockerfile)
+      apps/api/Dockerfile apps/web/Dockerfile
+      infra/terraform/bootstrap infra/terraform/envs/prod
+      infra/terraform/envs/prod-addons)
     ;;
   image)
     mounts+=(--volume "$target:/image.tar:ro")
