@@ -1,6 +1,6 @@
 # Hạ tầng AWS
 
-> **Từ đây có tốn tiền thật.** Chạy liên tục, môi trường này tốn khoảng **254 USD một tháng**. Hãy tạo khi bắt đầu học và `destroy` khi xong buổi. Đọc cả [Xóa môi trường](#xóa-môi-trường) **trước** khi tạo.
+> **Từ đây có tốn tiền thật** (với tài khoản [Free plan](#tài-khoản-ở-free-plan) là tốn credit). Chạy liên tục, môi trường này tốn khoảng **320 USD một tháng**. Hãy tạo khi bắt đầu học và `destroy` khi xong buổi. Đọc cả [Xóa môi trường](#xóa-môi-trường) **trước** khi tạo.
 
 Hạ tầng được viết bằng Terraform trong [infra/terraform](../infra/terraform). Tài liệu này nói về **hạ tầng**; đưa ứng dụng lên đó: [deploy-eks.md](deploy-eks.md).
 
@@ -39,22 +39,41 @@ Thư mục thứ ba tách riêng vì nó cần một cluster **đã tồn tại*
 
 ## Chi phí
 
-Giá on-demand ở Singapore (`ap-southeast-1`), lấy từ bảng giá công khai của AWS công bố tháng 11/2026. **Hãy xem lại giá hiện hành trước khi tạo.**
+Giá on-demand ở Singapore (`ap-southeast-1`). Giá EKS, node, NAT Gateway, ALB, IPv4 và RDS được tra bằng AWS Price List API ngày 01/12/2026. Dòng ổ đĩa và secret, cùng các giá khác trong tài liệu, **chưa được tra lại** trong lần đó. **Hãy xem lại giá hiện hành trước khi tạo.**
 
 | Thành phần | USD/giờ |
 |---|---|
 | EKS control plane | 0,100 |
-| 2 node `t3.medium` | 0,106 |
+| 2 node `c7i-flex.large` (2 vCPU, 4 GiB) | 0,196 |
 | NAT Gateway (thêm 0,059 mỗi GB đi qua) | 0,059 |
 | ALB, tải rất nhỏ (chỉ có sau khi triển khai ứng dụng) | 0,033 |
 | 3 địa chỉ IPv4 công khai (NAT 1, ALB 2) | 0,015 |
 | RDS `db.t4g.micro` | 0,025 |
 | Ổ đĩa node, ổ đĩa RDS và 2 secret | 0,010 |
-| **Tổng** | **khoảng 0,35** |
+| **Tổng** | **khoảng 0,44** |
 
-Một buổi 4 giờ khoảng 1,4 USD, một ngày khoảng 8,4 USD. Chưa tính: thuế, truyền dữ liệu, log của control plane trong CloudWatch, và 1 khóa KMS cho cluster (khoảng 1 USD/tháng). Thời gian đang tạo và đang xóa cũng bị tính phí.
+Một buổi 4 giờ khoảng 1,8 USD, một ngày khoảng 10,5 USD. Chưa tính: thuế, truyền dữ liệu, log của control plane trong CloudWatch, và 1 khóa KMS cho cluster (khoảng 1 USD/tháng). Thời gian đang tạo và đang xóa cũng bị tính phí.
 
 **Còn lại sau khi `destroy` môi trường:** bootstrap, gồm một khóa KMS khoảng 1 USD/tháng và vài file state rất nhỏ trong S3.
+
+### Tài khoản ở Free plan
+
+Tài khoản mới có thể đang ở [Free plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html): chi phí được trừ vào credit và AWS không tính tiền. Đổi lại:
+
+- Gói **kết thúc khi hết credit hoặc sau 6 tháng**. Khi đó tài khoản bị đóng, bạn mất quyền truy cập tài nguyên và dữ liệu. AWS giữ dữ liệu 90 ngày để bạn nâng cấp.
+- **Chỉ một số loại máy EC2 được phép.** `t3.medium` không nằm trong số đó, nên mặc định là `c7i-flex.large` (rẻ hơn `m7i-flex.large`, cùng được phép, và nhiều RAM hơn `t3.small`). Xem danh sách hiện hành:
+
+  ```bash
+  aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true --query 'InstanceTypes[].InstanceType'
+  ```
+
+- **Tham gia AWS Organizations làm tài khoản tự chuyển sang gói trả phí.**
+
+Tài khoản ở gói trả phí có thể đổi `node_instance_type` thành `t3.medium` trong `terraform.tfvars`, tiết kiệm khoảng 0,09 USD/giờ cho hai node. Các loại máy phải là `x86_64`.
+
+Việc Free plan chấp nhận **mọi** cấu hình EKS, NAT Gateway, load balancer và RDS ở đây **chưa được kiểm chứng**.
+
+Xem credit còn lại: `aws freetier get-account-plan-state --region us-east-1`. [Cảnh báo ngân sách](../infra/terraform/bootstrap/main.tf) tính cả phần được credit trả.
 
 ### Hết hỗ trợ tiêu chuẩn của Kubernetes
 
@@ -67,9 +86,21 @@ aws eks describe-cluster-versions --region ap-southeast-1
 ## Trước khi tạo
 
 1. **Tài khoản AWS riêng cho dự án.** Bật MFA cho user root, và không tạo access key cho root.
-2. **Đăng nhập bằng thông tin ngắn hạn**, nên dùng IAM Identity Center: `aws configure sso` một lần, sau đó `aws sso login --profile <tên>` và `export AWS_PROFILE=<tên>`. Dự án chưa thử Terraform với cách đăng nhập `aws login`.
-3. **Không đưa access key vào file, git hay khung chat nào.**
-4. Kiểm tra đang đứng ở đúng tài khoản: `aws sts get-caller-identity`.
+2. **Dùng một user IAM có MFA**, không dùng root cho việc hằng ngày: quyền của root không giới hạn được bằng policy IAM trong tài khoản.
+3. **Đăng nhập bằng thông tin ngắn hạn** với `aws login` (AWS CLI 2.32 trở lên), dùng chính cách đăng nhập AWS Console. Terraform lấy thông tin đó qua một profile thứ hai:
+
+   ```bash
+   aws login --profile watchshop
+   aws configure set credential_process "aws configure export-credentials --profile watchshop --format process" --profile watchshop-tf
+   aws configure set region ap-southeast-1 --profile watchshop-tf
+   export AWS_PROFILE=watchshop-tf
+   ```
+
+   Khi phiên hết hạn, chạy lại `aws login --profile watchshop`. Cách này **chưa được thử với Terraform** trong dự án.
+
+   IAM Identity Center (`aws configure sso`) cũng cấp thông tin ngắn hạn, nhưng bản dùng cho cả tổ chức cần AWS Organizations, nên **đừng bật khi đang ở Free plan**.
+4. **Không đưa access key vào file, git hay khung chat nào.**
+5. Kiểm tra đang đứng ở đúng tài khoản và đúng user: `aws sts get-caller-identity`.
 
 Cần Terraform 1.15 trở lên và AWS CLI 2. Chạy các lệnh trong Git Bash, tại thư mục gốc của repository.
 
@@ -206,7 +237,7 @@ Dependabot cập nhật provider và image Terraform. Các mục sau phải tự
 
 ## Chưa kiểm chứng
 
-Cấu hình này **chưa được `plan` hay `apply` trên AWS**. Đã kiểm tra: `fmt`, `validate`, quét Trivy, `terraform test` với provider giả lập (không commit), và render hai chart để xem quyền chúng xin. Phần secret của ứng dụng trong `prod-addons` được thêm sau: mới qua `validate` và thử trên kind với provider giả. Lần `apply` đầu có thể lộ lỗi mà các bước đó không thấy.
+Cấu hình này **chưa được `plan` hay `apply` trên AWS**. Đã kiểm tra: `fmt`, `validate`, quét Trivy, `terraform test` với provider giả lập (không commit), và render hai chart để xem quyền chúng xin. Phần secret của ứng dụng trong `prod-addons` được thêm sau: mới qua `validate` và thử trên kind với provider giả. Việc chọn loại node đã qua `terraform test` giả lập (không commit), chưa được EC2 xác nhận. Lần `apply` đầu có thể lộ lỗi mà các bước đó không thấy.
 
 ## Giới hạn khi chạy ứng dụng
 

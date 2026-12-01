@@ -2,7 +2,7 @@
 
 Workflow [deploy.yml](../.github/workflows/deploy.yml) đưa một bản đã phát hành lên cluster của [hạ tầng AWS](aws.md), qua HTTPS với tên miền của bạn.
 
-> **Chưa được chạy trên AWS.** Xem [Chưa kiểm chứng](#chưa-kiểm-chứng). Hạ tầng tốn khoảng 0,35 USD/giờ: đọc [cách xóa](aws.md#xóa-môi-trường) trước khi tạo.
+> **Chưa được chạy trên AWS.** Xem [Chưa kiểm chứng](#chưa-kiểm-chứng). Hạ tầng tốn khoảng 0,44 USD/giờ: đọc [cách xóa](aws.md#xóa-môi-trường) trước khi tạo.
 
 ## Thứ tự làm
 
@@ -21,12 +21,25 @@ Ví dụ dưới đây dùng `shop.example.com`. Thay bằng tên của bạn.
 
 ## 1. Chọn tên cho shop
 
-Dùng một **tên miền con** như `shop.example.com`, không dùng tên miền gốc `example.com`:
+**Nên dùng một tên miền con** như `shop.example.com`: phần còn lại của tên miền vẫn dùng được cho việc khác.
 
-- Tên miền gốc không đặt được bản ghi `CNAME`, còn địa chỉ của load balancer chỉ trỏ được bằng `CNAME` (hoặc bản ghi riêng của từng nhà cung cấp, như `ALIAS` của Route 53).
-- Trình duyệt được yêu cầu chỉ dùng HTTPS cho đúng tên này (HSTS, một ngày). Dùng tên con thì phần còn lại của tên miền không bị ảnh hưởng.
+[Tên miền gốc](#dùng-tên-miền-gốc) cũng dùng được khi nhà cung cấp DNS cho phép trỏ nó đến load balancer.
 
 Viết bằng chữ thường. Với tên miền dạng `example.com.vn`, tên con là `shop.example.com.vn`.
+
+### Dùng tên miền gốc
+
+- Chuẩn DNS không cho đặt `CNAME` ở tên miền gốc, nên cần tính năng riêng của nhà cung cấp: **CNAME flattening** của Cloudflare, hoặc bản ghi `ALIAS` của Route 53.
+- Chứng chỉ phải ghi đúng tên miền gốc. Chứng chỉ của tên gốc không dùng được cho tên con, và ngược lại.
+- Shop chiếm địa chỉ web chính của tên miền.
+- Workflow chỉ đếm số phần của `APP_HOSTNAME` (ít nhất ba). Nó từ chối `example.com`, nhưng **không nhận ra** `example.com.vn` là tên miền gốc.
+- API gửi HSTS **một năm, gồm cả mọi tên miền con**. Load balancer phải thay bằng giá trị một ngày của [deploy/eks/values.yaml](../deploy/eks/values.yaml). Theo tài liệu AWS thì nó thay, nhưng chưa được thử. Sau lần triển khai đầu, **trước khi mở bằng trình duyệt**, kiểm tra:
+
+  ```bash
+  curl -sI https://example.com/api/products | grep -i strict-transport-security
+  ```
+
+  Chỉ được thấy `max-age=86400`. Nếu có `includeSubDomains`, dừng lại: trình duyệt đã vào trang sẽ bắt mọi tên miền con dùng HTTPS trong một năm.
 
 ## 2. Xin chứng chỉ HTTPS
 
@@ -145,7 +158,7 @@ Phần tóm tắt của lượt chạy ghi địa chỉ load balancer, dạng `k
 |---|---|---|---|
 | `CNAME` | `shop` | Địa chỉ load balancer | 300 |
 
-Với Route 53 có thể dùng bản ghi `A` kiểu **Alias**. Cloudflare: để **DNS only**.
+Với tên miền gốc trên Cloudflare, ô **Tên (Host)** là `@`. Với Route 53 có thể dùng bản ghi `A` kiểu **Alias**. Cloudflare: để **DNS only**. Nếu bật proxy, request đi qua thêm một lớp proxy trong khi API được cấu hình cho một lớp (`trustProxy`), nên giới hạn số lần đăng nhập có thể tính theo địa chỉ của Cloudflare thay vì của người dùng.
 
 ```bash
 nslookup shop.example.com
