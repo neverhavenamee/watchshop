@@ -1,0 +1,102 @@
+name: Deploy to EKS
+
+# Started by hand, on the tag of the release to deploy: in "Run workflow", choose
+# the tag under "Use workflow from". The workflow, the chart and the settings then
+# come from the same commit as the images. It needs the infrastructure of
+# infra/terraform, which only exists while someone is paying for it, so nothing
+# starts this automatically. See docs/deploy-eks.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time. A running one is never cancelled halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The reviewer and the rule "only v* tags" are set on this environment on
+    # GitHub. The AWS role trusts only jobs that use it.
+    environment:
+      name: production
+      url: https://${{ vars.APP_HOSTNAME }}
+    permissions:
+      contents: read
+      # To get the token that AWS exchanges for temporary credentials.
+      id-token: write
+
+    # Variables of the environment. None of them is a secret.
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      APP_HOSTNAME: ${{ vars.APP_HOSTNAME }}
+      ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
+
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a version tag on main
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::Run this workflow on a release tag, not on $GITHUB_REF_NAME"
+            exit 1
+          fi
+          bash .github/scripts/check-release-tag.sh "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
+
+      - name: Check the settings
+        run: bash .github/scripts/check-deploy-settings.sh
+
+      - name: Install kubectl and Helm
+        run: |
+          bash .github/scripts/install-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # Before any AWS credential exists: only images signed by release.yml for
+      # this tag get further.
+      - name: Verify the release
+        run: bash .github/scripts/verify-release.sh "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/verified"
+
+      # No access key is stored anywhere. The credentials last at most an hour.
+      - name: Sign in to AWS
+        id: aws
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          role-duration-seconds: 3600
+
+      # The role accepts one exact subject. When AWS refuses, this shows the one
+      # GitHub really sends. Only that field is printed, never the token.
+      - name: Show the subject of the GitHub token
+        if: failure() && steps.aws.outcome == 'failure'
+        run: |
+          curl --fail --silent --show-error \
+            --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+            node -e '
+              const { value } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const claims = JSON.parse(Buffer.from(value.split(".")[1], "base64url"));
+              console.log("sub: " + claims.sub);'
+
+      # Copies by digest. Nothing is built.
+      - name: Promote the images to ECR
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          bash .github/scripts/promote-to-ecr.sh "$RUNNER_TEMP/verified" \
+            "${GITHUB_REF_NAME#v}" "$registry" "$RUNNER_TEMP/promoted"
+          {
+            echo "### Images of $GITHUB_REF_NAME in ECR"
+            sed 's/^/- /' "$RUNNER_TEMP/promoted/images.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
