@@ -1,0 +1,68 @@
+# Settings of the chart on EKS (infra/terraform). The deploy workflow adds the two
+# things that differ between runs and accounts: the images, pinned to the verified
+# digests in ECR, and the host name with its certificate.
+#
+# The address ranges below follow from vpc_cidr in infra/terraform/envs/prod
+# (10.20.0.0/16). Change them together; chart-check.sh compares them.
+
+# Created by ../../infra/terraform/envs/prod-addons, with the Secret named in
+# existingSecret.
+database:
+  caConfigMap: watch-shop-database-ca
+
+# Each connection string checks the server's certificate and host name.
+migrate:
+  databaseUrlKey: MIGRATE_DATABASE_URL
+
+api:
+  config:
+    # The load balancer is the one proxy in front of the API.
+    trustProxy: 1
+  service:
+    annotations:
+      # Ready only while the database answers.
+      alb.ingress.kubernetes.io/healthcheck-path: /api/health/ready
+
+web:
+  service:
+    annotations:
+      alb.ingress.kubernetes.io/healthcheck-path: /healthz
+
+# The AWS Load Balancer Controller turns this into a public load balancer.
+ingress:
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    # The load balancer sends requests straight to the pods.
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    # Port 80 only answers with a redirect.
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    # TLS 1.2 and 1.3 only.
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    # Browsers then use only HTTPS for this host name, for one day. Short, so that
+    # a mistake in a learning setup does not stay in browsers for long. It covers
+    # no other name.
+    alb.ingress.kubernetes.io/listener-attributes.HTTPS-443: >-
+      routing.http.response.strict_transport_security.header_value=max-age=86400
+    alb.ingress.kubernetes.io/load-balancer-attributes: >-
+      routing.http.drop_invalid_header_fields.enabled=true
+    # A pod being stopped gets this long to finish its requests.
+    alb.ingress.kubernetes.io/target-group-attributes: >-
+      deregistration_delay.timeout_seconds=30
+
+networkPolicy:
+  # With target type "ip", requests and health checks come from addresses of the
+  # load balancer in the two public subnets.
+  ingressFrom:
+    - ipBlock:
+        cidr: 10.20.0.0/24
+    - ipBlock:
+        cidr: 10.20.1.0/24
+  # The two database subnets: terraform output database_subnet_cidrs.
+  database:
+    to:
+      - ipBlock:
+          cidr: 10.20.48.0/24
+      - ipBlock:
+          cidr: 10.20.49.0/24

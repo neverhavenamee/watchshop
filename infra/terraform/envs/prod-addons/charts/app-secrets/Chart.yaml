@@ -1,0 +1,5 @@
+apiVersion: v2
+name: app-secrets
+description: Brings the application's secrets and the database CA into its namespace
+type: application
+version: 0.1.0

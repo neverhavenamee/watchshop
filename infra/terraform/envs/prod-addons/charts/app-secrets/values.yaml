@@ -1,0 +1,16 @@
+# Terraform sets every value. No secret value passes through here: only names.
+region: ''
+database:
+  host: ''
+  port: 5432
+  name: ''
+  # Secrets Manager secret that RDS keeps, with the keys username and password.
+  secretArn: ''
+  # PEM certificates of the authority that signed the database's certificate.
+  ca: ''
+# Name of the Secrets Manager secret holding the token signing key.
+jwtSecretName: ''
+secretName: watch-shop-secrets
+caConfigMapName: watch-shop-database-ca
+# How often the Secret is compared with Secrets Manager.
+refreshInterval: 5m
